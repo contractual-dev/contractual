@@ -66,6 +66,10 @@ export function nativeConfig(lane: 'unit' | 'e2e') {
   if (!trace || !path.isAbsolute(trace)) {
     throw new Error('CONTRACTUAL_NATIVE_TEST_TRACE must be an absolute trace file path');
   }
+  const report = process.env.CONTRACTUAL_NATIVE_TEST_REPORT;
+  if (report && !path.isAbsolute(report)) {
+    throw new Error('CONTRACTUAL_NATIVE_TEST_REPORT must be an absolute path');
+  }
   if (lane === 'e2e') {
     requiredExecutable('CONTRACTUAL_NATIVE_CLI');
     const expected = process.env.CONTRACTUAL_NATIVE_LAUNCHER_SHA256;
@@ -81,6 +85,12 @@ export function nativeConfig(lane: 'unit' | 'e2e') {
     },
     plugins: [nativeImports()],
     test: {
+      ...(report
+        ? {
+            reporters: lane === 'unit' ? ['json'] : ['default', 'json'],
+            outputFile: { json: report },
+          }
+        : {}),
       env: {
         CONTRACTUAL_NATIVE_TEST_BRIDGE: bridge,
         CONTRACTUAL_NATIVE_TEST_TRACE: trace,
