@@ -60,15 +60,20 @@ func loadConfigAt(source string, active map[string]bool) (*core.Object, error) {
 			if builtinPreset(name) {
 				continue
 			}
-			if !strings.Contains(name, ".") && !isHTTP(name) && !strings.Contains(name, "/") {
-				return nil, fmt.Errorf("unsupported Redocly preset %q", name)
-			}
-			if !strings.HasPrefix(name, ".") && !isHTTP(name) && !strings.HasPrefix(name, "/") {
-				return nil, fmt.Errorf("unsupported Redocly plugin preset %q", name)
+			if !isDocumentExtension(name) && !isHTTP(name) && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "/") {
+				if strings.Contains(name, "/") {
+					return nil, fmt.Errorf("unsupported Redocly plugin preset %q", name)
+				}
+				return nil, fmt.Errorf("Invalid config %s: there is no such built-in config.", name)
 			}
 			ref, e := canonicalSource(source, name)
 			if e != nil {
 				return nil, e
+			}
+			if !isHTTP(ref) {
+				if _, e := os.Stat(ref); os.IsNotExist(e) {
+					continue
+				}
 			}
 			parent, e := loadConfigAt(ref, active)
 			if e != nil {
@@ -76,8 +81,8 @@ func loadConfigAt(source string, active map[string]bool) (*core.Object, error) {
 			}
 			mergeConfig(result, parent)
 		}
-	} else if document.object.Has("extends") {
-		return nil, fmt.Errorf("Configuration format not detected in extends: values must be strings.")
+	} else if document.object.Has("extends") && document.object.Get("extends") != nil {
+		return nil, fmt.Errorf("config?.extends?.some is not a function")
 	}
 	mergeConfig(result, document.object)
 	return result, nil

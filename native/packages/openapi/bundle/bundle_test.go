@@ -188,7 +188,7 @@ func TestRedoclyConfigResolver(t *testing.T) {
 	if err := os.WriteFile("base.yaml", []byte("extends: [minimal]\nresolve:\n  http:\n    headers:\n      - name: X-Token\n        matches: 'https://example.com/**'\n        envVariable: EXAMPLE_TOKEN\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile("redocly.yaml", []byte("extends: [./base.yaml]\nrules:\n  info-license: error\n"), 0600); err != nil {
+	if err := os.WriteFile("redocly.yaml", []byte("extends: [base.yaml, ./missing.yaml]\nrules:\n  info-license: error\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	options, err := loadResolverOptions()
