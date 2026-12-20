@@ -40,9 +40,10 @@ type ContractVersionsFile struct {
 }
 
 // SimpleVersionEntry describes a version in the legacy aggregate versions file.
+// Older entries can omit Released, so preserve that omission on reserialization.
 type SimpleVersionEntry struct {
-	Version  string `json:"version"`
-	Released string `json:"released"`
+	Version  string           `json:"version"`
+	Released Optional[string] `json:"released,omitzero"`
 }
 
 // VersionsFile is the legacy aggregate versions.json, keyed by contract name.

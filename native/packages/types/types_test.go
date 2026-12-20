@@ -86,7 +86,9 @@ func TestWireRoundTrips(t *testing.T) {
 		},
 		{
 			"legacy versions", &types.VersionsFile{},
-			`{"orders":{"version":"1.0.0-beta.2","released":"2026-03-10T10:00:00.000Z"}}`,
+			`{"orders":{"version":"1.0.0-beta.2","released":"2026-03-10T10:00:00.000Z"},
+				"events":{"version":"2.0.0"},"legacy":{"version":"0.1.0","released":null},
+				"empty":{"version":"0.0.1","released":""}}`,
 		},
 		{
 			"changeset file", &types.ChangesetFile{},

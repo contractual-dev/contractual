@@ -10,7 +10,9 @@ dependencies. DTOs use the existing camelCase JSON keys.
   `BumpMajor`. `ContractTypes` lists the supported formats and
   `ChangeTypeSeverity` contains all 67 default classifications. Treat both
   collections as read-only. The four `Is…` guards accept raw strings or typed
-  members of their respective enum.
+  members of their respective enum. `IsChangeType` checks only the declared
+  categories. The TypeScript `in` guard also accepts inherited object keys such
+  as `constructor` and `toString`, which are outside the change type enum.
 - Use `Optional[T]` on wire fields corresponding to TypeScript optional
   properties. Its zero value is omitted from JSON. Construct a present value
   with `Some(value)` and an explicit null with `Null[T]()`. `IsSet()` includes
@@ -29,7 +31,9 @@ dependencies. DTOs use the existing camelCase JSON keys.
   `Optional[any]` to distinguish absent schema values from null. Use
   `Some[any](value)` for present values and `Null[any]()` for null. JSON decoding
   preserves nested numbers as `json.Number`, including large integers.
-  Values may contain maps, arrays, booleans, strings, numbers or nil.
+  Values may contain maps, arrays, booleans, strings, numbers or nil. Native
+  differs must account for the TypeScript runtime’s JavaScript Number semantics
+  when comparing numeric values (for example, `1` and `1.0` are equal in JS).
 - `LintOptions` and `DiffOptions` are extensible `Object[any]` maps. The known
   keys are `ruleset` (string) and `includeMetadata` (boolean), respectively.
   A missing map key is an omitted option and a nil map value is null. Other
@@ -43,6 +47,10 @@ dependencies. DTOs use the existing camelCase JSON keys.
   original spelling, including the empty root pointer and timestamp offsets
   or fractional precision. Validation and path construction belong to callers.
   JSON object member order is unspecified.
+- `SimpleVersionEntry.Released` is optional because older aggregate versions
+  files contain entries with no release timestamp. The versions store should
+  preserve unknown keys and member order in unaffected persisted entries when
+  rewriting a versions file. The typed map alone cannot preserve that metadata.
 
 Example of constructing a raw removal that had an explicit null value:
 
