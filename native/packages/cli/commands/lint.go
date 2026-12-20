@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/contractual-dev/contractual/native/packages/cli/config"
+	"github.com/contractual-dev/contractual/native/packages/cli/core"
 	"github.com/contractual-dev/contractual/native/packages/cli/presentation"
-	"github.com/contractual-dev/contractual/native/packages/governance"
 	"github.com/contractual-dev/contractual/native/packages/types"
 )
 
@@ -62,35 +62,23 @@ func (r Runtime) Lint(options LintOptions) int {
 		spinner = out.StartSpinner("Linting contracts...")
 	}
 
-	var output lintCommandResult
-	for _, contract := range contracts {
-		if spinner != nil {
+	var progress func(types.ResolvedContract, core.LintStatus)
+	if spinner != nil {
+		progress = func(contract types.ResolvedContract, status core.LintStatus) {
 			spinner.SetText("Linting " + contract.Name + "...")
-		}
-		if contract.Lint.Or(types.ToolOverride{}).Disabled() {
-			if spinner != nil {
+			switch status {
+			case core.LintDisabled:
 				spinner.Persist(out.Dim("-"), contract.Name+": "+out.Dim("linting disabled"))
 				spinner.Start()
-			}
-			continue
-		}
-
-		var result types.LintResult
-		linter := governance.GetLinter(contract.Type, contract.Lint)
-		if linter == nil {
-			result = lintFailure(contract, fmt.Sprintf("No linter available for %s. Configure a custom lint command or set lint: false.", contract.Type))
-			if spinner != nil {
+			case core.LintUnavailable:
 				spinner.Persist(out.Yellow("!"), contract.Name+": "+out.Yellow("no linter available for "+string(contract.Type)))
 				spinner.Start()
 			}
-		} else {
-			result, err = linter(contract.AbsolutePath, nil)
-			if err != nil {
-				result = lintFailure(contract, err.Error())
-			}
 		}
-		result.Contract = contract.Name
-		output.Results = append(output.Results, result)
+	}
+
+	output := lintCommandResult{Results: core.LintContractsWithProgress(contracts, progress)}
+	for _, result := range output.Results {
 		output.Errors += len(result.Errors)
 		output.Warnings += len(result.Warnings)
 	}
@@ -125,14 +113,6 @@ func (r Runtime) lintError(format, message string) int {
 		r.Output.PrintError(message)
 	}
 	return 1
-}
-
-func lintFailure(contract types.ResolvedContract, message string) types.LintResult {
-	return types.LintResult{
-		Contract: contract.Name,
-		SpecPath: contract.AbsolutePath,
-		Errors:   types.Array[types.LintIssue]{{Message: message, Severity: types.LintSeverityError}},
-	}
 }
 
 func printLintResults(out presentation.Output, output lintCommandResult) {
