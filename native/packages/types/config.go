@@ -126,7 +126,7 @@ const (
 
 // VersioningConfig is the versioning section of the configuration file.
 type VersioningConfig struct {
-	Mode VersioningMode `json:"mode"`
+	Mode VersioningMode `json:"mode,omitempty"`
 }
 
 // ContractualConfig describes the contents of contractual.yaml.

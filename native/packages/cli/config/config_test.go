@@ -171,6 +171,36 @@ ai:
 	}
 }
 
+func TestEmptyVersioningSectionRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "api.yaml", "openapi: 3.0.0")
+	path := write(t, dir, "contractual.yaml", `contracts:
+  - name: api
+    type: openapi
+    path: api.yaml
+versioning: {}
+`)
+
+	resolved, err := config.LoadConfigFromPath(path, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if versioning, ok := resolved.Versioning.Get(); !ok || versioning.Mode != "" {
+		t.Fatalf("unexpected versioning: %+v", resolved.Versioning)
+	}
+	encoded, err := json.Marshal(resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(wire["versioning"]); got != "{}" {
+		t.Fatalf("empty versioning round trip = %s, want {}", got)
+	}
+}
+
 func TestConfigParseErrors(t *testing.T) {
 	dir := t.TempDir()
 	for _, s := range []string{"contracts: [invalid yaml", "contracts: []\ncontracts: []", "---\ncontracts: []\n---\ncontracts: []"} {
