@@ -35,7 +35,7 @@ jobs:
     name: Verify (Go)
     runs-on: ubuntu-latest
     env:
-      GOTOOLCHAIN: auto
+      GOTOOLCHAIN: go1.26.12
     defaults:
       run:
         shell: bash
@@ -43,8 +43,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Select the Go toolchain from go.mod
-        run: go version
+      - name: Select the reviewed Go toolchain
+        run: |
+          test "$(go env GOVERSION)" = go1.26.12
+          go version
       - name: Check Go formatting
         run: |
           gofmt="$(go env GOROOT)/bin/gofmt"
@@ -57,6 +59,7 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
   frozen-e2e:
     name: Frozen E2E suite
     runs-on: ubuntu-latest
@@ -70,10 +73,49 @@ jobs:
           git diff --exit-code --no-ext-diff --no-renames \
             9690dd2a5dd8680e692f1999afa134aae40756de HEAD -- \
             tests/e2e tests/fixtures e2e vitest.config.e2e.ts
+  native-parity:
+    name: Native frozen unit and E2E parity
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: go1.26.12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the shipping CLI and test-only bridge
+        shell: bash
+        run: |
+          test "$(go env GOVERSION)" = go1.26.12
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual-testbridge" ./native/e2e/bridge
+          echo "CONTRACTUAL_NATIVE_CLI=$RUNNER_TEMP/contractual" >> "$GITHUB_ENV"
+          echo "CONTRACTUAL_NATIVE_TEST_BRIDGE=$RUNNER_TEMP/contractual-testbridge" >> "$GITHUB_ENV"
+      - run: node native/e2e/run.mjs all
+  native-package:
+    uses: ./.github/workflows/native-package.yml
+    with:
+      commit: ${{ github.sha }}
+      snapshot: true
+      artifact: native-ci-release-${{ github.run_attempt }}
+  native-smoke:
+    needs: native-package
+    uses: ./.github/workflows/native-artifact-smoke.yml
+    with:
+      artifact: ${{ needs.native-package.outputs.artifact }}
+      version: ${{ needs.native-package.outputs.version }}
+      commit: ${{ needs.native-package.outputs.commit }}
   ci:
     name: CI
     if: always()
-    needs: [verify, native, frozen-e2e]
+    needs: [verify, native, frozen-e2e, native-parity, native-package, native-smoke]
     runs-on: ubuntu-latest
     steps:
       - name: Require every verification job
@@ -81,7 +123,13 @@ jobs:
           NODE_RESULT: ${{ needs.verify.result }}
           GO_RESULT: ${{ needs.native.result }}
           FROZEN_E2E_RESULT: ${{ needs.frozen-e2e.result }}
+          NATIVE_PARITY_RESULT: ${{ needs.native-parity.result }}
+          NATIVE_PACKAGE_RESULT: ${{ needs.native-package.result }}
+          NATIVE_SMOKE_RESULT: ${{ needs.native-smoke.result }}
         run: |
           test "$NODE_RESULT" = success
           test "$GO_RESULT" = success
           test "$FROZEN_E2E_RESULT" = success
+          test "$NATIVE_PARITY_RESULT" = success
+          test "$NATIVE_PACKAGE_RESULT" = success
+          test "$NATIVE_SMOKE_RESULT" = success

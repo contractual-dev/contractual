@@ -1,0 +1,94 @@
+name: Build Native Release Candidate
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Exact approved commit of the signed native tag
+        type: string
+        required: true
+      tag:
+        description: Exact signed tag; dispatch this workflow on this same tag ref
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  identity:
+    uses: ./.github/workflows/native-release-identity.yml
+    with:
+      commit: ${{ inputs.commit }}
+      tag: ${{ inputs.tag }}
+      tag_ref: true
+  approve:
+    needs: identity
+    runs-on: ubuntu-latest
+    environment: native-candidate
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: Record the approved candidate identity
+        run: |
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          test "$GITHUB_SHA" = "$COMMIT"
+          echo "Approved candidate $TAG at $COMMIT" >> "$GITHUB_STEP_SUMMARY"
+  package:
+    needs: [identity, approve]
+    uses: ./.github/workflows/native-package.yml
+    with:
+      commit: ${{ inputs.commit }}
+      snapshot: false
+      version: ${{ needs.identity.outputs.version }}
+      tag_object: ${{ needs.identity.outputs.tag_object }}
+      artifact: native-release
+    permissions:
+      contents: read
+  smoke:
+    needs: [identity, package]
+    uses: ./.github/workflows/native-artifact-smoke.yml
+    with:
+      artifact: native-release
+      version: ${{ needs.identity.outputs.version }}
+      commit: ${{ inputs.commit }}
+    permissions:
+      contents: read
+  attest:
+    needs: [identity, smoke]
+    runs-on: ubuntu-latest
+    environment: native-candidate
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-release
+          path: candidate
+      - name: Attest the verified candidate assets
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            candidate/contractual_*.tar.gz
+            candidate/contractual_*.zip
+            candidate/contractual_*.sbom.json
+            candidate/checksums.txt
+      - name: Record candidate identity
+        env:
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          echo '## Verified native release candidate' >> "$GITHUB_STEP_SUMMARY"
+          echo "Signed tag: $TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source commit: $COMMIT" >> "$GITHUB_STEP_SUMMARY"
+          echo "Candidate run: $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat candidate/checksums.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

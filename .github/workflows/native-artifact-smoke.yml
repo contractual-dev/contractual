@@ -1,0 +1,198 @@
+name: Smoke native release artifacts
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      commit:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  manifest:
+    name: Validate release asset manifest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+          path: candidate
+      - name: Require the exact archives, SBOMs and checksums
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          APPROVED_COMMIT: ${{ inputs.commit }}
+          GOTOOLCHAIN: go1.26.12
+        run: |
+          cd candidate
+          expected=()
+          for os in linux darwin windows; do
+            extension=tar.gz
+            if [[ "$os" == windows ]]; then extension=zip; fi
+            for arch in amd64 arm64; do
+              archive="contractual_${VERSION}_${os}_${arch}.${extension}"
+              expected+=("$archive" "$archive.sbom.json")
+              jq -e '.spdxVersion == "SPDX-2.3" and (.packages | length > 0)' "$archive.sbom.json" > /dev/null
+            done
+          done
+          diff -u <(printf '%s\n' checksums.txt "${expected[@]}" | LC_ALL=C sort) \
+            <(find . -mindepth 1 -maxdepth 1 -print | sed 's|^\./||' | LC_ALL=C sort)
+          test -z "$(find . -mindepth 1 -maxdepth 1 ! -type f -print)"
+          test "$(grep -Ec '^[0-9a-f]{64}  [A-Za-z0-9_.-]+$' checksums.txt)" -eq 12
+          diff -u <(printf '%s\n' "${expected[@]}" | LC_ALL=C sort) \
+            <(awk '{print $2}' checksums.txt | LC_ALL=C sort)
+          sha256sum --strict -c checksums.txt
+          # Inspect the actual extracted executable for each platform using the
+          # reviewed Go toolchain before the no-runtime smoke matrix runs.
+          test "$(go env GOVERSION)" = go1.26.12
+          for os in linux darwin windows; do
+            extension=tar.gz
+            if [[ "$os" == windows ]]; then extension=zip; fi
+            for arch in amd64 arm64; do
+              archive="contractual_${VERSION}_${os}_${arch}.${extension}"
+              extracted="$RUNNER_TEMP/native-metadata-$os-$arch"
+              mkdir -p "$extracted"
+              if [[ "$os" == windows ]]; then
+                unzip -q "$archive" -d "$extracted"
+                binary="$extracted/contractual.exe"
+              else
+                tar -xzf "$archive" -C "$extracted"
+                binary="$extracted/contractual"
+              fi
+              for document in LICENSE NOTICE README.md THIRD_PARTY_LICENSES.txt; do
+                test -s "$extracted/$document"
+              done
+              metadata=$(go version -m "$binary")
+              for setting in "vcs.revision=$APPROVED_COMMIT" vcs.modified=false CGO_ENABLED=0 "GOOS=$os" "GOARCH=$arch"; do
+                printf '%s\n' "$metadata" | awk -v setting="$setting" '$1 == "build" && $2 == setting { found = 1 } END { exit !found }'
+              done
+              grep -Fxq 'Go standard library: go1.26.12' "$extracted/THIRD_PARTY_LICENSES.txt"
+              while IFS= read -r module; do
+                grep -Fxq -- "$module" "$extracted/THIRD_PARTY_LICENSES.txt"
+              done < <(printf '%s\n' "$metadata" | awk '$1 == "dep" { print "Module: " $2 " " $3 }')
+            done
+          done
+  smoke:
+    needs: manifest
+    name: Smoke (${{ matrix.os }} ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            os: linux
+            arch: amd64
+            extension: tar.gz
+          - runner: ubuntu-24.04-arm
+            os: linux
+            arch: arm64
+            extension: tar.gz
+          - runner: macos-15-intel
+            os: darwin
+            arch: amd64
+            extension: tar.gz
+          - runner: macos-15
+            os: darwin
+            arch: arm64
+            extension: tar.gz
+          - runner: windows-2025
+            os: windows
+            arch: amd64
+            extension: zip
+          - runner: windows-11-arm
+            os: windows
+            arch: arm64
+            extension: zip
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+          path: candidate
+      - name: Verify and execute the standalone binary
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_OS: ${{ matrix.os }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+          $expectedArch = if ($env:TARGET_ARCH -eq 'arm64') { 'Arm64' } else { 'X64' }
+          if ($arch -ne $expectedArch) { throw "Unexpected host architecture: $arch" }
+          $name = "contractual_$($env:VERSION)_$($env:TARGET_OS)_$($env:TARGET_ARCH).$($env:EXTENSION)"
+          $archive = Join-Path $PWD "candidate/$name"
+          $pattern = '^[a-f0-9]{64}  ' + [Regex]::Escape($name) + '$'
+          $entry = @(Get-Content candidate/checksums.txt | Where-Object { $_ -cmatch $pattern })
+          if ($entry.Count -ne 1) { throw "Missing checksum for $name" }
+          $expectedHash = $entry[0].Split(' ')[0]
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedHash) { throw "Checksum mismatch: $name" }
+          $extracted = Join-Path $env:RUNNER_TEMP 'native-extracted'
+          New-Item -ItemType Directory -Path $extracted | Out-Null
+          if ($env:TARGET_OS -eq 'windows') {
+            Expand-Archive -LiteralPath $archive -DestinationPath $extracted
+            $binary = Join-Path $extracted 'contractual.exe'
+          } else {
+            tar -xzf $archive -C $extracted
+            if ($LASTEXITCODE -ne 0) { throw 'Archive extraction failed' }
+            $binary = Join-Path $extracted 'contractual'
+          }
+          if (!(Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'Missing executable' }
+          foreach ($document in @('LICENSE', 'NOTICE', 'README.md', 'THIRD_PARTY_LICENSES.txt')) {
+            if (!(Test-Path -LiteralPath (Join-Path $extracted $document) -PathType Leaf)) { throw "Missing $document" }
+          }
+          $fixture = Join-Path $env:RUNNER_TEMP 'native-fixture'
+          $emptyPath = Join-Path $env:RUNNER_TEMP 'native-no-tools'
+          New-Item -ItemType Directory -Path $fixture, $emptyPath | Out-Null
+          New-Item -ItemType Directory -Path "$fixture/schemas", "$fixture/.contractual/snapshots", "$fixture/.contractual/changesets" | Out-Null
+          @'
+          contracts:
+            - name: order-schema
+              type: json-schema
+              path: schemas/order.json
+          '@ | Set-Content -Encoding utf8NoBOM "$fixture/contractual.yaml"
+          '{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}' | Set-Content -Encoding utf8NoBOM "$fixture/schemas/order.json"
+          Copy-Item "$fixture/schemas/order.json" "$fixture/.contractual/snapshots/order-schema.json"
+          '{"order-schema":{"version":"1.0.0","released":"2026-01-01T00:00:00Z"}}' | Set-Content -Encoding utf8NoBOM "$fixture/.contractual/versions.json"
+          $originalPath = $env:PATH
+          try {
+            $env:PATH = $emptyPath
+            $env:NO_COLOR = '1'
+            $env:FORCE_COLOR = '0'
+            Push-Location $fixture
+            $actualVersion = (& $binary --version | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or $actualVersion -cne $env:VERSION) { throw "Wrong version: $actualVersion" }
+            & $binary --help
+            if ($LASTEXITCODE -ne 0) { throw 'Help failed' }
+            $lint = & $binary lint --format json | Out-String
+            if ($LASTEXITCODE -ne 0 -or @((ConvertFrom-Json $lint).results).Count -ne 1) { throw 'Valid JSON schema lint failed' }
+            $diff = & $binary diff | Out-String
+            if ($LASTEXITCODE -ne 0 -or $diff -notmatch 'no changes') { throw 'Unchanged diff failed' }
+            '{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}' | Set-Content -Encoding utf8NoBOM 'schemas/order.json'
+            & $binary breaking
+            if ($LASTEXITCODE -ne 1) { throw 'Breaking change was not rejected' }
+            & $binary changeset
+            if ($LASTEXITCODE -ne 0 -or @(Get-ChildItem '.contractual/changesets' -Filter '*.md').Count -lt 1) { throw 'Changeset generation failed' }
+            $versionResult = & $binary version --yes --json | Out-String
+            if ($LASTEXITCODE -ne 0) { throw 'Version command failed' }
+            $bumps = @((ConvertFrom-Json $versionResult).bumps)
+            if ($bumps.Count -ne 1 -or $bumps[0].contract -ne 'order-schema' -or $bumps[0].old -ne '1.0.0' -or $bumps[0].new -ne '2.0.0' -or $bumps[0].type -ne 'major') { throw 'Expected one major version bump' }
+            $versions = ConvertFrom-Json (Get-Content '.contractual/versions.json' -Raw) -AsHashtable
+            if ($versions['order-schema'].version -ne '2.0.0') { throw 'Version registry was not updated' }
+            $snapshot = ConvertFrom-Json (Get-Content '.contractual/snapshots/order-schema.json' -Raw)
+            if ($snapshot.properties.id.type -ne 'number') { throw 'Snapshot was not updated' }
+            if ((Get-Content 'CHANGELOG.md' -Raw) -notmatch '\[order-schema\] v2\.0\.0') { throw 'Changelog entry missing' }
+            if (@(Get-ChildItem '.contractual/changesets' -Filter '*.md').Count -ne 0) { throw 'Changesets were not consumed' }
+            $diff = & $binary diff | Out-String
+            if ($LASTEXITCODE -ne 0 -or $diff -notmatch 'no changes') { throw 'Post-version diff failed' }
+          } finally {
+            Pop-Location
+            $env:PATH = $originalPath
+          }

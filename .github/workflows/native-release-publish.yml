@@ -1,0 +1,184 @@
+name: Publish Native Release
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full approved version PR commit on next
+        required: true
+        type: string
+      tag:
+        description: Exact existing signed native source tag
+        required: true
+        type: string
+      candidate_run:
+        description: Successful native candidate workflow run ID approved by Omer
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  identity:
+    uses: ./.github/workflows/native-release-identity.yml
+    with:
+      commit: ${{ inputs.commit }}
+      tag: ${{ inputs.tag }}
+  publish:
+    needs: identity
+    if: github.ref == 'refs/heads/next'
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    env:
+      APPROVED_COMMIT: ${{ inputs.commit }}
+      TAG: ${{ inputs.tag }}
+      VERSION: ${{ needs.identity.outputs.version }}
+      PRERELEASE: ${{ needs.identity.outputs.prerelease }}
+      VERIFIED_TAG_OBJECT: ${{ needs.identity.outputs.tag_object }}
+      CANDIDATE_RUN: ${{ inputs.candidate_run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: next
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the successful candidate from the approved tag commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]] || { echo '::error::Invalid candidate run ID'; exit 1; }
+          test "$(git rev-parse "refs/tags/$TAG")" = "$VERIFIED_TAG_OBJECT"
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$APPROVED_COMMIT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e \
+            --arg sha "$APPROVED_COMMIT" --arg repo "$GITHUB_REPOSITORY" \
+            '.path == ".github/workflows/native-candidate.yml" and .head_sha == $sha and
+             .head_repository.full_name == $repo and .event == "workflow_dispatch" and .conclusion == "success"' > /dev/null
+          git show "$APPROVED_COMMIT:native/version/RELEASE_NOTES.md" > "$RUNNER_TEMP/native-release-notes.md"
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+          name: native-release
+          path: candidate
+      - name: Verify candidate asset names, checksums and provenance
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd candidate
+          expected=()
+          for os in linux darwin windows; do
+            extension=tar.gz
+            if [[ "$os" == windows ]]; then extension=zip; fi
+            for arch in amd64 arm64; do
+              archive="contractual_${VERSION}_${os}_${arch}.${extension}"
+              expected+=("$archive" "$archive.sbom.json")
+              jq -e '.spdxVersion == "SPDX-2.3" and (.packages | length > 0)' "$archive.sbom.json" > /dev/null
+            done
+          done
+          printf '%s\n' checksums.txt "${expected[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/native-expected-assets.txt"
+          diff -u "$RUNNER_TEMP/native-expected-assets.txt" \
+            <(find . -mindepth 1 -maxdepth 1 -print | sed 's|^\./||' | LC_ALL=C sort)
+          test -z "$(find . -mindepth 1 -maxdepth 1 ! -type f -print)"
+          test "$(grep -Ec '^[0-9a-f]{64}  [A-Za-z0-9_.-]+$' checksums.txt)" -eq 12
+          diff -u <(printf '%s\n' "${expected[@]}" | LC_ALL=C sort) \
+            <(awk '{print $2}' checksums.txt | LC_ALL=C sort)
+          sha256sum --strict -c checksums.txt
+          while IFS= read -r asset; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/native-candidate.yml" \
+              --source-ref "refs/tags/$TAG" --source-digest "$APPROVED_COMMIT" --deny-self-hosted-runners
+          done < "$RUNNER_TEMP/native-expected-assets.txt"
+      - name: Stage a draft, verify every remote byte and finalize
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets="$RUNNER_TEMP/native-expected-assets.txt"
+          releases="$RUNNER_TEMP/native-releases.json"
+          release="$RUNNER_TEMP/native-release.json"
+          remote="$RUNNER_TEMP/native-draft-assets"
+          mkdir -p "$remote"
+          test "$(git ls-remote --refs origin "refs/tags/$TAG" | cut -f1)" = "$VERIFIED_TAG_OBJECT"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$releases"
+          matching=$(jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]' "$releases")
+          count=$(jq 'length' <<< "$matching")
+          test "$count" -le 1
+          if [[ "$count" == 0 ]]; then
+            gh release create "$TAG" --verify-tag --draft --prerelease="$PRERELEASE" --latest=false \
+              --title "Contractual $TAG" --notes-file "$RUNNER_TEMP/native-release-notes.md"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$releases"
+            matching=$(jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]' "$releases")
+            test "$(jq 'length' <<< "$matching")" -eq 1
+          fi
+          release_id=$(jq -er '.[0].id' <<< "$matching")
+          get_release() {
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$release"
+            jq -e --arg tag "$TAG" --argjson prerelease "$PRERELEASE" \
+              '.tag_name == $tag and .prerelease == $prerelease' "$release" > /dev/null
+          }
+          verify_remote_assets() {
+            # Validate names before using them as local paths. Existing assets are
+            # immutable candidate bytes; retries never clobber or delete a file.
+            jq -e '.assets | all(.[]; .state == "uploaded") and ((map(.name) | unique | length) == length)' "$release" > /dev/null
+            jq -r '.assets[].name' "$release" | LC_ALL=C sort > "$RUNNER_TEMP/native-remote-assets.txt"
+            comm -13 "$assets" "$RUNNER_TEMP/native-remote-assets.txt" > "$RUNNER_TEMP/native-unexpected-assets.txt"
+            test ! -s "$RUNNER_TEMP/native-unexpected-assets.txt"
+            while IFS=$'\t' read -r id name; do
+              test -n "$id"
+              grep -Fxq -- "$name" "$assets"
+              gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$remote/$name"
+              cmp "candidate/$name" "$remote/$name"
+            done < <(jq -r '.assets[] | [.id, .name] | @tsv' "$release")
+          }
+          get_release
+          verify_remote_assets
+          if jq -e '.draft == false' "$release" > /dev/null; then
+            jq -e '.immutable == true' "$release" > /dev/null
+            diff -u "$assets" "$RUNNER_TEMP/native-remote-assets.txt"
+            echo "Existing immutable release $TAG was verified." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$(jq -r '.body' "$release")" = "$(cat "$RUNNER_TEMP/native-release-notes.md")"
+          while IFS= read -r name; do
+            if ! grep -Fxq -- "$name" "$RUNNER_TEMP/native-remote-assets.txt"; then
+              gh release upload "$TAG" "candidate/$name"
+            fi
+          done < "$assets"
+          get_release
+          jq -e '.draft == true' "$release" > /dev/null
+          verify_remote_assets
+          diff -u "$assets" "$RUNNER_TEMP/native-remote-assets.txt"
+          # The downloaded draft bytes now exactly match every verified candidate asset.
+          test "$(git ls-remote --refs origin "refs/tags/$TAG" | cut -f1)" = "$VERIFIED_TAG_OBJECT"
+          make_latest=false
+          if [[ "$PRERELEASE" == false ]]; then
+            # An older stable recovery must not move Latest backwards.
+            latest_stable=$(jq -r '.[][] | select(.draft == false and .prerelease == false) | .tag_name' "$releases" | \
+              awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ {print substr($0,2)}' | sort -V | tail -n1)
+            if [[ -z "$latest_stable" || "$(printf '%s\n' "$VERSION" "$latest_stable" | sort -V | tail -n1)" == "$VERSION" ]]; then
+              make_latest=true
+            fi
+          fi
+          gh release edit "$TAG" --verify-tag --draft=false --prerelease="$PRERELEASE" --latest="$make_latest"
+          get_release
+          jq -e '.draft == false and .immutable == true' "$release" > /dev/null
+          echo "Published immutable native release $TAG from candidate run $CANDIDATE_RUN." >> "$GITHUB_STEP_SUMMARY"
+  verify:
+    needs: publish
+    uses: ./.github/workflows/verify-native-release.yml
+    with:
+      commit: ${{ inputs.commit }}
+      tag: ${{ inputs.tag }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read

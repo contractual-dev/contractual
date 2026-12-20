@@ -1,0 +1,23 @@
+name: Native Release Preview
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Proposed Go CLI version, without the v prefix
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  plan:
+    uses: ./.github/workflows/native-version-plan.yml
+    with:
+      version: ${{ inputs.version }}
+  preview:
+    needs: plan
+    if: github.ref == 'refs/heads/next'
+    uses: ./.github/workflows/native-package.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+      snapshot: true
+      version: ${{ inputs.version }}

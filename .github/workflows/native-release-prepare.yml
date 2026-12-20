@@ -1,0 +1,86 @@
+name: Prepare Native Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Reviewed proposed version, without the v prefix
+        required: true
+        type: string
+      preview_commit:
+        description: Exact next commit from the reviewed Native Release Preview
+        required: true
+        type: string
+      release_notes:
+        description: Release notes to review in the version PR
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  plan:
+    uses: ./.github/workflows/native-version-plan.yml
+    with:
+      version: ${{ inputs.version }}
+  prepare:
+    needs: plan
+    if: github.ref == 'refs/heads/next'
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ inputs.version }}
+      PREVIEW_COMMIT: ${{ inputs.preview_commit }}
+      PLANNED_COMMIT: ${{ needs.plan.outputs.commit }}
+      GOTOOLCHAIN: go1.26.12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: next
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the exact previewed source
+        shell: bash
+        run: |
+          [[ "$PREVIEW_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid preview commit'; exit 1; }
+          test "$PREVIEW_COMMIT" = "$PLANNED_COMMIT"
+          test "$(git rev-parse HEAD)" = "$PLANNED_COMMIT"
+      - run: test "$(go env GOVERSION)" = go1.26.12
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm test:e2e
+      - name: Open the version PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          test -n "${RELEASE_NOTES//[[:space:]]/}"
+          branch="chore/native-release-${GITHUB_RUN_ID}"
+          git switch -c "$branch"
+          printf '%s\n' "$VERSION" > native/version/VERSION
+          printf '# Contractual %s\n\n%s\n' "$VERSION" "$RELEASE_NOTES" > native/version/RELEASE_NOTES.md
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add native/version/VERSION native/version/RELEASE_NOTES.md
+          git -c core.hooksPath=/dev/null commit -m "chore: prepare native release v$VERSION"
+          git -c push.followTags=false -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          gh pr create --base next --head "$branch" --title "chore: prepare native release v$VERSION" \
+            --body 'Review the native version and release notes. Signing the tag and publishing the binary release require separate explicit approvals from Omer.'

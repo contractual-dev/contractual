@@ -2,6 +2,8 @@ module github.com/contractual-dev/contractual
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/bmatcuk/doublestar/v4 v4.10.7

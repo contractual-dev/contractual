@@ -1,0 +1,192 @@
+name: Package Native CLI
+on:
+  workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
+      snapshot:
+        required: true
+        type: boolean
+      version:
+        type: string
+        default: ''
+      tag_object:
+        type: string
+        default: ''
+      artifact:
+        type: string
+        default: ''
+    outputs:
+      version:
+        value: ${{ jobs.package.outputs.version }}
+      commit:
+        value: ${{ jobs.package.outputs.commit }}
+      artifact:
+        value: ${{ jobs.package.outputs.artifact }}
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+      commit: ${{ steps.source.outputs.commit }}
+      artifact: ${{ inputs.artifact }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOTOOLCHAIN: go1.26.12
+      APPROVED_COMMIT: ${{ inputs.commit }}
+      PROPOSED_VERSION: ${{ inputs.version }}
+      VERIFIED_TAG_OBJECT: ${{ inputs.tag_object }}
+      SNAPSHOT: ${{ inputs.snapshot }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the source and native version
+        id: source
+        run: |
+          commit=$(git rev-parse HEAD)
+          test "$commit" = "$APPROVED_COMMIT"
+          test -z "$(git status --porcelain)"
+          version=$(cat native/version/VERSION)
+          if [[ -n "$PROPOSED_VERSION" ]]; then version="$PROPOSED_VERSION"; fi
+          semver='(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?'
+          version_pattern="^${semver}$"
+          [[ "$version" =~ $version_pattern ]] || exit 1
+          roots=$(git -c versionsort.suffix=-beta. tag --list 'v*' --merged HEAD --sort=-version:refname | grep -E "^v$semver$")
+          if [[ "$SNAPSHOT" == true ]]; then
+            tag=$(sed -n '1p' <<< "$roots")
+            previous_tag=$(sed -n '2p' <<< "$roots")
+          else
+            tag="v$version"
+            test "$GITHUB_REF" = "refs/tags/$tag"
+            test "$GITHUB_SHA" = "$commit"
+            test "$version" = "$(cat native/version/VERSION)"
+            test -n "$VERIFIED_TAG_OBJECT"
+            test "$(git cat-file -t "refs/tags/$tag")" = tag
+            test "$(git rev-parse "refs/tags/$tag")" = "$VERIFIED_TAG_OBJECT"
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$commit"
+            previous_tag=$(awk -v tag="$tag" '$0 != tag { print; exit }' <<< "$roots")
+          fi
+          test -n "$tag"
+          test -n "$previous_tag"
+          {
+            echo "NATIVE_VERSION=$version"
+            echo "GORELEASER_CURRENT_TAG=$tag"
+            echo "GORELEASER_PREVIOUS_TAG=$previous_tag"
+          } >> "$GITHUB_ENV"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Select the reviewed Go toolchain
+        run: |
+          test "$(go env GOVERSION)" = go1.26.12
+          go version
+          go mod verify
+      - name: Recheck native vulnerabilities for a release candidate
+        if: inputs.snapshot == false
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Install the reviewed immutable GoReleaser and Syft assets
+        run: |
+          test "$(uname -m)" = x86_64
+          tools="$RUNNER_TEMP/native-release-tools"
+          mkdir -p "$tools"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_x86_64.tar.gz \
+            --output "$tools/goreleaser.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz \
+            --output "$tools/syft.tar.gz"
+          # SHA-256 digests from the official immutable upstream releases.
+          printf '%s  %s\n' \
+            73322553fcadde34cb79b8f889d97f08065d9eb33d54aa99a14500fd3c3def02 "$tools/goreleaser.tar.gz" \
+            8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8 "$tools/syft.tar.gz" | sha256sum --strict -c -
+          tar -xzf "$tools/goreleaser.tar.gz" -C "$tools" goreleaser
+          tar -xzf "$tools/syft.tar.gz" -C "$tools" syft
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Collect complete third-party license and notice texts
+        run: |
+          modules="$RUNNER_TEMP/native-linked-modules.tsv"
+          licenses="native/version/dist/THIRD_PARTY_LICENSES.txt"
+          mkdir -p "$(dirname "$licenses")"
+          : > "$modules"
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go list -mod=readonly -deps -json ./cmd/contractual | \
+                jq -r 'select(.Module != null and .Module.Main != true) | .Module | [.Path, .Version, .Dir] | @tsv' >> "$modules"
+            done
+          done
+          LC_ALL=C sort -u -o "$modules" "$modules"
+          goroot=$(go env GOROOT)
+          test -f "$goroot/LICENSE"
+          test -f "$goroot/PATENTS"
+          {
+            printf 'Third-party license and notice texts\n\nGo standard library: %s\n' "$(go env GOVERSION)"
+            printf '\nFile: LICENSE\n'; cat "$goroot/LICENSE"
+            printf '\nFile: PATENTS\n'; cat "$goroot/PATENTS"
+            if [[ -f "$goroot/NOTICE" ]]; then printf '\nFile: NOTICE\n'; cat "$goroot/NOTICE"; fi
+            stdlib_files=$(find "$goroot/src" -type f \( -iname 'LICENSE*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' -o -iname 'COPYING*' -o -iname 'COPYRIGHT*' \) | LC_ALL=C sort)
+            if [[ -n "$stdlib_files" ]]; then
+              while IFS= read -r file; do
+                printf '\nGo distribution file: %s\n' "${file#"$goroot/"}"
+                cat "$file"
+              done <<< "$stdlib_files"
+            fi
+            source_notices=$(find native/packages -type f \( -iname 'LICENSE*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' -o -iname 'COPYING*' -o -iname 'COPYRIGHT*' \) | LC_ALL=C sort)
+            if [[ -n "$source_notices" ]]; then
+              while IFS= read -r file; do
+                printf '\nNative source attribution: %s\n' "$file"
+                cat "$file"
+              done <<< "$source_notices"
+            fi
+            while IFS=$'\t' read -r module version directory; do
+              test -n "$module"
+              test -n "$version"
+              test -d "$directory"
+              printf '\nModule: %s %s\n' "$module" "$version"
+              files=$(find "$directory" -type f \( -iname 'LICENSE*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' -o -iname 'COPYING*' -o -iname 'COPYRIGHT*' \) | LC_ALL=C sort)
+              test -n "$files"
+              while IFS= read -r file; do
+                printf '\nFile: %s\n' "${file#"$directory/"}"
+                cat "$file"
+              done <<< "$files"
+            done < "$modules"
+          } > "$licenses"
+          test -s "$licenses"
+          git check-ignore "$licenses"
+          test -z "$(git status --porcelain)"
+      - name: Build the six platform archives without publishing
+        id: build
+        run: |
+          goreleaser check
+          if [[ "$SNAPSHOT" == true ]]; then
+            goreleaser release --snapshot --clean --skip=publish
+          else
+            goreleaser release --clean --skip=publish
+          fi
+          version=$(jq -er '.version' dist/metadata.json)
+          test "$(jq -er '.commit' dist/metadata.json)" = "$APPROVED_COMMIT"
+          test "$(wc -l < dist/checksums.txt)" -eq 12
+          (cd dist && sha256sum --strict -c checksums.txt)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Native package checksums'
+            echo '```'
+            cat dist/checksums.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: inputs.artifact != ''
+        with:
+          name: ${{ inputs.artifact }}
+          path: |
+            dist/contractual_*.tar.gz
+            dist/contractual_*.zip
+            dist/contractual_*.sbom.json
+            dist/checksums.txt
+          if-no-files-found: error
+          retention-days: 30

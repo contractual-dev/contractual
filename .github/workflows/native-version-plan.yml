@@ -1,0 +1,63 @@
+name: Native version plan
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    outputs:
+      commit:
+        value: ${{ jobs.plan.outputs.commit }}
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - name: Require trusted workflow ref
+        run: test "$GITHUB_REF" = refs/heads/next
+      - uses: actions/checkout@v7
+        with:
+          ref: next
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the proposed native version
+        id: plan
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          # Go v2+ requires a major-version module path migration.
+          semver='(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?'
+          version_pattern="^${semver}$"
+          [[ "$VERSION" =~ $version_pattern ]] || { echo '::error::Invalid proposed native version'; exit 1; }
+          current_version=$(cat native/version/VERSION)
+          [[ "$current_version" =~ $version_pattern ]] || { echo '::error::Invalid version manifest'; exit 1; }
+          commit=$(git rev-parse HEAD)
+          existing_tag=$(git tag --list "v$VERSION")
+          test -z "$existing_tag"
+
+          # Compare the two supported channels as SemVer, with stable after beta.
+          version_key() {
+            if [[ "$1" == *-beta.* ]]; then printf '%s\n' "$1"; else printf '%s-stable\n' "$1"; fi
+          }
+          candidate_key=$(version_key "$VERSION")
+          current_key=$(version_key "$current_version")
+          test "$candidate_key" != "$current_key"
+          test "$(printf '%s\n' "$current_key" "$candidate_key" | sort -V | tail -n1)" = "$candidate_key"
+
+          roots=$(git -c versionsort.suffix=-beta. tag --list 'v*' --sort=-version:refname | grep -E "^v$semver$")
+          latest_root=$(sed -n '1p' <<< "$roots")
+          latest_key=$(version_key "${latest_root#v}")
+          test "$candidate_key" != "$latest_key"
+          test "$(printf '%s\n' "$latest_key" "$candidate_key" | sort -V | tail -n1)" = "$candidate_key"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Native version plan'
+            echo "Current native version: $current_version"
+            echo "Proposed native version: $VERSION"
+            echo "Source commit: $commit"
+            echo "Current root tag: $latest_root"
+          } >> "$GITHUB_STEP_SUMMARY"

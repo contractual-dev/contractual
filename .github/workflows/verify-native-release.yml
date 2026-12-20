@@ -1,0 +1,74 @@
+name: Verify Published Native Release
+on:
+  workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Exact approved commit of the published native tag
+        required: true
+        type: string
+      tag:
+        description: Published native root tag to verify
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+jobs:
+  identity:
+    uses: ./.github/workflows/native-release-identity.yml
+    with:
+      commit: ${{ inputs.commit }}
+      tag: ${{ inputs.tag }}
+  download:
+    needs: identity
+    if: github.ref == 'refs/heads/next'
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: native-published-${{ github.run_attempt }}
+    env:
+      TAG: ${{ inputs.tag }}
+      APPROVED_COMMIT: ${{ inputs.commit }}
+      PRERELEASE: ${{ needs.identity.outputs.prerelease }}
+    steps:
+      - name: Confirm published immutable release and download every asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e \
+            --arg tag "$TAG" --argjson prerelease "$PRERELEASE" \
+            '.tag_name == $tag and .draft == false and .immutable == true and .prerelease == $prerelease' > /dev/null
+          mkdir -p published
+          gh release download "$TAG" --dir published
+          gh release verify "$TAG"
+          cd published
+          for asset in *; do
+            gh release verify-asset "$TAG" "$PWD/$asset"
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/native-candidate.yml" \
+              --source-ref "refs/tags/$TAG" --source-digest "$APPROVED_COMMIT" --deny-self-hosted-runners
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-published-${{ github.run_attempt }}
+          path: published/*
+          if-no-files-found: error
+          retention-days: 7
+  smoke:
+    needs: [identity, download]
+    uses: ./.github/workflows/native-artifact-smoke.yml
+    with:
+      artifact: ${{ needs.download.outputs.artifact }}
+      version: ${{ needs.identity.outputs.version }}
+      commit: ${{ inputs.commit }}
+    permissions:
+      contents: read
