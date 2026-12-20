@@ -10,4 +10,8 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6
 )
 
-require golang.org/x/text v0.45.0 // indirect
+require (
+	github.com/charmbracelet/x/term v0.2.1
+	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
+)
