@@ -199,20 +199,71 @@ func compileGlob(pattern string) (globPattern, error) {
 		s := segment{
 			pattern: part,
 			star:    part == "**",
-			dot:     strings.HasPrefix(part, ".") || strings.HasPrefix(part, "\\.") || strings.HasPrefix(part, "!("),
+			dot:     allowsLeadingDot(part),
 		}
-		if containsExtglob(part) {
-			expr := globRegex(part)
-			compiled, err := regexp2.Compile("^"+expr+"$", 0)
+		if containsExtglob(part) || strings.Contains(part, "[") {
+			expr, err := globRegex(part)
 			if err != nil {
-				return nil, fmt.Errorf("invalid extglob: %w", err)
+				return nil, err
 			}
-			compiled.MatchTimeout = 100 * time.Millisecond
-			s.regex = compiled
+			compiled, err := regexp2.Compile("^"+expr+"$", 0)
+			if err == nil {
+				compiled.MatchTimeout = 100 * time.Millisecond
+				s.regex = compiled
+			}
 		}
+		s.pattern = literalGlobSyntax(part)
 		result = append(result, s)
 	}
 	return result, nil
+}
+
+// Braces left over after expansion are literal (e.g. {name}*.json).
+func literalGlobSyntax(pattern string) string {
+	var out strings.Builder
+	for i := 0; i < len(pattern); i++ {
+		ch := pattern[i]
+		switch ch {
+		case '\\':
+			out.WriteByte(ch)
+			if i+1 < len(pattern) {
+				i++
+				out.WriteByte(pattern[i])
+			}
+		case '{', '}':
+			out.WriteByte('\\')
+			out.WriteByte(ch)
+		default:
+			out.WriteByte(ch)
+		}
+	}
+	return out.String()
+}
+
+func allowsLeadingDot(pattern string) bool {
+	if strings.HasPrefix(pattern, ".") || strings.HasPrefix(pattern, "\\.") {
+		return true
+	}
+	if strings.HasPrefix(pattern, "[") {
+		if end := strings.IndexByte(pattern, ']'); end > 0 {
+			ok, _ := doublestar.Match(pattern[:end+1], ".")
+			return ok
+		}
+	}
+	if len(pattern) >= 2 && pattern[1] == '(' {
+		switch pattern[0] {
+		case '!', '?', '*':
+			return true
+		case '@', '+':
+			_, parts := groupParts(pattern, 1, ')', '|')
+			for _, part := range parts {
+				if allowsLeadingDot(part) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (s segment) matches(value string) bool {
@@ -293,7 +344,9 @@ func containsExtglob(pattern string) bool {
 
 // globRegex converts an extglob-bearing path segment to a bounded regex.
 // Standard patterns are handled directly by doublestar.
-func globRegex(pattern string) string {
+const maxGlobRegexLength = 64 * 1024
+
+func globRegex(pattern string) (string, error) {
 	var out strings.Builder
 	for i := 0; i < len(pattern); i++ {
 		ch := pattern[i]
@@ -308,16 +361,29 @@ func globRegex(pattern string) string {
 			end, alternatives := groupParts(pattern, i+1, ')', '|')
 			if end >= 0 {
 				for j, alt := range alternatives {
-					alternatives[j] = globRegex(alt)
+					var err error
+					alternatives[j], err = globRegex(alt)
+					if err != nil {
+						return "", err
+					}
 				}
 				group := "(?:" + strings.Join(alternatives, "|") + ")"
 				if ch == '!' {
 					// The suffix participates in negative extglob matching:
 					// !(foo).json excludes foo.json, but allows foobar.json.
-					suffix := globRegex(pattern[end+1:])
+					suffix, err := globRegex(pattern[end+1:])
+					if err != nil {
+						return "", err
+					}
+					if out.Len()+len(group)+2*len(suffix)+8 > maxGlobRegexLength {
+						return "", fmt.Errorf("extglob expression exceeds %d characters", maxGlobRegexLength)
+					}
 					out.WriteString("(?!" + group + suffix + "$).*")
 					out.WriteString(suffix)
-					return out.String()
+					return out.String(), nil
+				}
+				if out.Len()+len(group)+1 > maxGlobRegexLength {
+					return "", fmt.Errorf("extglob expression exceeds %d characters", maxGlobRegexLength)
 				}
 				out.WriteString(group)
 				if ch != '@' {
@@ -339,7 +405,12 @@ func globRegex(pattern string) string {
 				if strings.HasPrefix(class, "!") {
 					class = "^" + class[1:]
 				}
-				out.WriteString("[" + class + "]")
+				expr := "[" + class + "]"
+				// A simple list matches its own bracketed spelling too.
+				if !strings.ContainsAny(class, "^-!\\.") {
+					expr = "(?:" + expr + "|" + regexp.QuoteMeta(pattern[i:end+1]) + ")"
+				}
+				out.WriteString(expr)
 				i = end
 			} else {
 				out.WriteString("\\[")
@@ -350,7 +421,7 @@ func globRegex(pattern string) string {
 			i += size - 1
 		}
 	}
-	return out.String()
+	return out.String(), nil
 }
 
 // groupParts finds the matching closer and top-level alternative separators,

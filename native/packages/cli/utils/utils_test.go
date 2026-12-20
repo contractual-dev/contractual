@@ -77,6 +77,26 @@ func TestGlobCompatibility(t *testing.T) {
 	}
 }
 
+func TestAdditionalGlobSyntax(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"foo.json", "{foo}.json", "[f]oo.json", ".foo.json", "bar.json"} {
+		write(t, dir, name, "{}")
+	}
+	cases := map[string][]string{
+		"{foo}*.json":       {"{foo}.json"},
+		"[f]oo*.json":       {"[f]oo.json", "foo.json"},
+		"[.]foo*.json":      {".foo.json"},
+		"@(foo|.foo)*.json": {".foo.json", "foo.json"},
+		"?(foo|bar)*.json":  {".foo.json", "[f]oo.json", "bar.json", "foo.json", "{foo}.json"},
+	}
+	for pattern, want := range cases {
+		got, err := utils.GlobFiles([]string{pattern}, dir, nil)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v (%v), want %v", pattern, got, err, want)
+		}
+	}
+}
+
 func TestFilesAndSnapshots(t *testing.T) {
 	dir := t.TempDir()
 	var wg sync.WaitGroup

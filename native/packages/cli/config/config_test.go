@@ -235,6 +235,17 @@ func TestGlobContractGuards(t *testing.T) {
 	}
 }
 
+func TestGlobExpansionBounds(t *testing.T) {
+	dir := t.TempDir()
+	for _, pattern := range []string{strings.Repeat("{a,b}", 20) + "*", strings.Repeat("!(a)", 32) + "*"} {
+		_, err := resolve(t, pattern, dir)
+		var configErr *config.ConfigError
+		if !errors.As(err, &configErr) || !strings.Contains(err.Error(), "exceeds") {
+			t.Fatalf("expansion guard failed: %v", err)
+		}
+	}
+}
+
 func TestResolvePatternsAndDirectPaths(t *testing.T) {
 	dir := t.TempDir()
 	file := write(t, dir, "schemas/order.json", "{}")
