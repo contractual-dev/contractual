@@ -408,3 +408,24 @@ components:
 		}
 	}
 }
+
+func TestAliasExtendsRemainUnselected(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeTestFile(t, "spec.yaml", orderSpec)
+	writeTestFile(t, "alias.yaml", "rules: {info-license: off}\n")
+	writeTestFile(t, "redocly.yaml", `rules: {info-license: error}
+apis:
+  sample:
+    root: ./spec.yaml
+    extends: [alias.yaml]
+`)
+	result, err := Lint("spec.yaml", nil)
+	if err != nil || len(result.Errors) != 1 || result.Errors[0].Rule.Or("") != "info-license" {
+		t.Fatalf("an unselected API alias changed root lint rules: %s %v", jsonString(result), err)
+	}
+	writeTestFile(t, "alias.yaml", "plugins: [./plugin.mjs]\n")
+	result, err = Lint("spec.yaml", nil)
+	if err != nil || len(result.Errors) != 1 || result.Errors[0].Rule.Or("") != "parse-error" || !strings.Contains(result.Errors[0].Message, "plugins") {
+		t.Fatalf("expected an actionable alias plugin rejection: %s %v", jsonString(result), err)
+	}
+}
