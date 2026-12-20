@@ -17,6 +17,12 @@ updates:
         dependency-type: development
         update-types: [minor, patch]
     versioning-strategy: increase
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
   - package-ecosystem: github-actions
     directory: /
     schedule:
