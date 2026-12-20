@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package openapi
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/contractual-dev/contractual/native/packages/openapi/bundle"
+	"github.com/contractual-dev/contractual/native/packages/types"
+)
+
+func TestFixtureDiagnostics(t *testing.T) {
+	data, err := os.ReadFile("testdata/fixture-diagnostics.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected map[string][]types.LintIssue
+	if err := json.Unmarshal(data, &expected); err != nil {
+		t.Fatal(err)
+	}
+	var total int
+	for fixture, want := range expected {
+		total += len(want)
+		t.Run(fixture, func(t *testing.T) {
+			spec := filepath.Join("../../../../..", "tests", "fixtures", "openapi", fixture)
+			config := newConfig()
+			if err := config.extend("recommended", ".", nil); err != nil {
+				t.Fatal(err)
+			}
+			got, err := lintFile(spec, config)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !reflect.DeepEqual(got, want) {
+				for i := 0; i < max(len(got), len(want)); i++ {
+					if i >= len(got) {
+						t.Errorf("missing %d: %+v", i, want[i])
+						continue
+					}
+					if i >= len(want) {
+						t.Errorf("extra %d: %+v", i, got[i])
+						continue
+					}
+					if !reflect.DeepEqual(got[i], want[i]) {
+						t.Errorf("issue %d\ngot  %s\nwant %s", i, jsonString(got[i]), jsonString(want[i]))
+					}
+				}
+			}
+		})
+	}
+	if total != 162 {
+		t.Fatalf("fixture baseline unexpectedly changed to %d findings", total)
+	}
+}
+
+func TestRecommendedRuleSpecimens(t *testing.T) {
+	data, err := os.ReadFile("testdata/rule-cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases map[string]struct {
+		Rule        string
+		Document    json.RawMessage
+		Diagnostics []types.LintIssue
+		Settings    map[string]any
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for name, specimen := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "spec.json")
+			if err := os.WriteFile(path, specimen.Document, 0600); err != nil {
+				t.Fatal(err)
+			}
+			document, err := bundle.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			draft := str(document.Root.Get("openapi"))[:3]
+			setting, err := readSetting(specimen.Settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules := settings{specimen.Rule: setting}
+			got, err := lintDocument(document.Root, location{document.Source, "#/"}, draft, rules, documentResolver(document), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(got) != len(specimen.Diagnostics) || len(got) > 0 && !reflect.DeepEqual(got, specimen.Diagnostics) {
+				t.Errorf("got %s\nwant %s", jsonString(got), jsonString(specimen.Diagnostics))
+			}
+		})
+	}
+}
