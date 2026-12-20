@@ -382,3 +382,29 @@ resolve:
 		t.Fatalf("expected remote plugin rejection: %s %v", jsonString(result), err)
 	}
 }
+
+func TestExplicitDraftRuleEnablement(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeTestFile(t, "redocly.yaml", `rules:
+  nullable-type-sibling: error
+  no-mixed-number-range-constraints: error
+`)
+	for _, version := range []string{"3.0.3", "3.1.0"} {
+		writeTestFile(t, "spec.yaml", `openapi: `+version+`
+info: {title: Spec, version: "1"}
+paths: {}
+components:
+  schemas:
+    N: {nullable: true}
+    M: {type: number, maximum: 10, exclusiveMaximum: 4}
+`)
+		result, err := Lint("spec.yaml", nil)
+		want := types.Array[types.LintIssue]{
+			{Path: "#/components/schemas/N/nullable", Rule: types.Some("nullable-type-sibling"), Message: "The `type` field must be defined when the `nullable` field is used.", Severity: types.LintSeverityError},
+			{Path: "#/components/schemas/M/exclusiveMaximum", Rule: types.Some("no-mixed-number-range-constraints"), Message: "Schema should not have both `maximum` and `exclusiveMaximum`. Use one or the other.", Severity: types.LintSeverityError},
+		}
+		if err != nil || !reflect.DeepEqual(result.Errors, want) || len(result.Warnings) != 0 {
+			t.Fatalf("unexpected draft rule findings for %s: %s %v", version, jsonString(result), err)
+		}
+	}
+}

@@ -118,7 +118,7 @@ func (e *engine) leave(v *visit, seen bool) {
 		}
 		e.tagNames[key] = true
 	case "Schema":
-		if e.draft == "3.0" && o.Has("nullable") && !o.Has("type") {
+		if o.Has("nullable") && !o.Has("type") {
 			e.report("nullable-type-sibling", v.at.child("nullable"), "The `type` field must be defined when the `nullable` field is used.")
 		}
 	}

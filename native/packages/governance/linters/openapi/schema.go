@@ -27,7 +27,7 @@ func (e *engine) schema(v *visit) {
 		return
 	}
 	types := schemaTypes(o)
-	if e.draft == "3.1" {
+	if e.enabled("no-mixed-number-range-constraints") {
 		for _, bound := range []string{"maximum", "minimum"} {
 			exclusive := "exclusive" + strings.ToUpper(bound[:1]) + bound[1:]
 			_, normalOK := number(o.Get(bound))

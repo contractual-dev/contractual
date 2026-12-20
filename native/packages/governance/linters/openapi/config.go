@@ -228,14 +228,15 @@ func validateSettings(draft string, rules settings) error {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	recommended := presets["recommended"]["oas"+strings.ReplaceAll(draft, ".", "_")+"Rules"]
+	recommended := presets["recommended"]
 	for _, key := range keys {
 		setting := rules[key]
 		if setting.Severity == "off" {
 			continue
 		}
-		_, known := recommended[key]
-		if !known && key != "struct" && key != "no-unresolved-refs" {
+		_, known30 := recommended["oas3_0Rules"][key]
+		_, known31 := recommended["oas3_1Rules"][key]
+		if !known30 && !known31 && key != "struct" && key != "no-unresolved-refs" {
 			return fmt.Errorf("native OpenAPI lint does not support Redocly rule %q for OpenAPI %s", key, draft)
 		}
 		switch key {
