@@ -14,8 +14,10 @@ shared native `types` DTOs. See the native license and notice.
   `GetSnapshotPath` return a string and presence flag. `GetAllVersions` returns
   a copy of the current versions. `ContractNames` returns their persisted order.
   `SetVersion` and `Bump` write the snapshot and registry; both return errors.
-  Unknown registry fields and entries without a legacy release timestamp
-  remain intact. In-process registry mutations reload before applying changes.
+  Registry entries require string version and release timestamp fields.
+  Bumps and sets replace the updated entry with these two fields while
+  retaining the order and unknown fields of all other entries. In-process
+  registry mutations reload before applying changes.
 - `NewPreReleaseManager(dir)` manages `pre.json`. `GetState` returns a pointer
   (nil if absent or unreadable) and `GetTag` returns a string and presence flag.
 - `IncrementVersion` and `IncrementVersionWithPreRelease` implement npm-semver

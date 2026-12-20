@@ -84,11 +84,8 @@ func (m *VersionManager) load() (*jsonObject, error) {
 		if _, ok := entry.get("version").(string); !ok {
 			return nil, invalid
 		}
-		// Older aggregate registry entries omitted the release timestamp.
-		if released, present := entry.values["released"]; present {
-			if _, ok := released.(string); !ok {
-				return nil, invalid
-			}
+		if _, ok := entry.get("released").(string); !ok {
+			return nil, invalid
 		}
 	}
 	return object, nil
@@ -202,10 +199,9 @@ func (m *VersionManager) saveVersion(versions *jsonObject, name, version, specPa
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	entry, ok := versions.get(name).(*jsonObject)
-	if !ok {
-		entry = newObject()
-	}
+	// The legacy manager replaces the updated entry, preserving its position
+	// in the registry and all unaffected entries.
+	entry := newObject()
 	entry.set("version", version)
 	entry.set("released", timestamp())
 	versions.set(name, entry)

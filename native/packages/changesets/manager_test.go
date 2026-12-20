@@ -31,10 +31,10 @@ func TestVersionRegistry(t *testing.T) {
 	initial := `{
   "z": {
     "future": {"z": 1, "a": [true, null]},
-    "version": "1.0.0",
-    "released": "2026-01-01T00:00:00Z"
+    "released": "2026-01-01T00:00:00Z",
+    "version": "1.0.0"
   },
-  "a": {"version": "2.0.0", "unknown": "<keep>"}
+  "a": {"unknown": "<keep>", "version": "2.0.0", "released": "previous-release", "future": {"z": 1, "a": [true, null]}}
 }`
 	if err := os.WriteFile(registry, []byte(initial), 0644); err != nil {
 		t.Fatal(err)
@@ -57,19 +57,20 @@ func TestVersionRegistry(t *testing.T) {
 	got := timestampRE.ReplaceAllString(readTestFile(t, registry), "<timestamp>")
 	want := `{
   "z": {
+    "version": "1.1.0",
+    "released": "<timestamp>"
+  },
+  "a": {
+    "unknown": "<keep>",
+    "version": "2.0.0",
+    "released": "previous-release",
     "future": {
       "z": 1,
       "a": [
         true,
         null
       ]
-    },
-    "version": "1.1.0",
-    "released": "<timestamp>"
-  },
-  "a": {
-    "version": "2.0.0",
-    "unknown": "<keep>"
+    }
   }
 }`
 	if got != want {
@@ -113,6 +114,75 @@ func TestVersionRegistry(t *testing.T) {
 	}
 	if err := pre.Exit(); err == nil || err.Error() != "Not in pre-release mode." {
 		t.Fatalf("duplicate exit err=%v", err)
+	}
+}
+
+// The legacy VersionManager validates both fields as strings on load; the raw
+// version DTO can represent a missing timestamp but a managed registry cannot.
+func TestVersionRegistryEntryValidation(t *testing.T) {
+	cases := []struct {
+		name, entry string
+		valid       bool
+	}{
+		{"missing version", `{"released":"old"}`, false},
+		{"null version", `{"version":null,"released":"old"}`, false},
+		{"numeric version", `{"version":1,"released":"old"}`, false},
+		{"missing released", `{"version":"1.0.0"}`, false},
+		{"null released", `{"version":"1.0.0","released":null}`, false},
+		{"numeric released", `{"version":"1.0.0","released":1}`, false},
+		{"object released", `{"version":"1.0.0","released":{}}`, false},
+		{"boolean released", `{"version":"1.0.0","released":false}`, false},
+		{"array released", `{"version":"1.0.0","released":[]}`, false},
+		{"valid strings", `{"version":"1.0.0","released":"old","unknown":true}`, true},
+		{"empty strings", `{"version":"","released":""}`, true},
+		{"arbitrary strings", `{"version":"invalid","released":"not a date"}`, true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			path := writeTestFile(t, VersionsFile, `{"api":`+test.entry+`}`)
+			manager, err := NewVersionManager(filepath.Dir(path))
+			if test.valid {
+				if err != nil || manager == nil {
+					t.Fatalf("valid entry: manager=%v, err=%v", manager, err)
+				}
+			} else if err == nil || err.Error() != "Invalid versions.json format at "+path {
+				t.Fatalf("invalid entry: err=%v", err)
+			}
+		})
+	}
+}
+
+func TestSetVersionReplacesOnlyUpdatedRegistryEntry(t *testing.T) {
+	dir, spec := managerFixture(t)
+	path := filepath.Join(dir, VersionsFile)
+	initial := `{"z":{"released":"old","unknown":true,"version":"1.0.0"},"a":{"unknown":{"z":3,"a":1},"released":"old","version":"2.0.0"}}`
+	if err := os.WriteFile(path, []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewVersionManager(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.SetVersion("z", "v4.0.0", spec); err != nil {
+		t.Fatal(err)
+	}
+	timestampRE := regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z`)
+	want := `{
+  "z": {
+    "version": "v4.0.0",
+    "released": "<timestamp>"
+  },
+  "a": {
+    "unknown": {
+      "z": 3,
+      "a": 1
+    },
+    "released": "old",
+    "version": "2.0.0"
+  }
+}`
+	if got := timestampRE.ReplaceAllString(readTestFile(t, path), "<timestamp>"); got != want {
+		t.Fatalf("registry=%s\nwant=%s", got, want)
 	}
 }
 
