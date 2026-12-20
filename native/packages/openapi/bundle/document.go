@@ -344,7 +344,7 @@ func (l *documentLoader) load(source string, isRoot bool) (loadedDocument, error
 		value = string(data)
 	}
 	if err != nil {
-		r := &ReferenceError{Kind: ParseDocument, Source: source, Err: err}
+		r := &ReferenceError{Kind: ParseDocument, Source: source, Err: FormatParseError(source, data, err)}
 		l.failures[source] = r
 		return loadedDocument{}, r
 	}
@@ -363,11 +363,20 @@ func isDocumentExtension(source string) bool {
 	}
 	return false
 }
+
+const defaultHTTPTimeout = 30 * time.Second
+
 func (l *documentLoader) read(source string) ([]byte, string, error) {
 	if isHTTP(source) {
 		client := l.options.HTTPClient
 		if client == nil {
-			client = &http.Client{Timeout: 30 * time.Second}
+			client = &http.Client{Timeout: defaultHTTPTimeout}
+		} else if client.Timeout <= 0 {
+			// Preserve the caller's transport and redirect policy without mutating its
+			// client or permitting an unbounded request by default.
+			bounded := *client
+			bounded.Timeout = defaultHTTPTimeout
+			client = &bounded
 		}
 		req, err := http.NewRequest(http.MethodGet, source, nil)
 		if err != nil {

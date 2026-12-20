@@ -45,7 +45,7 @@ func BundleWithDiagnostics(specPath string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	doc, err := OpenWithOptions(specPath, resolverOptions(config))
+	doc, err := OpenWithOptions(specPath, ResolverOptions(config))
 	if err != nil {
 		return Result{}, err
 	}

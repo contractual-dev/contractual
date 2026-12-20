@@ -195,8 +195,8 @@ func TestRedoclyConfigResolver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(options.Headers) != 1 || options.Headers[0].EnvVariable != "EXAMPLE_TOKEN" {
-		t.Fatalf("headers: %+v", options.Headers)
+	if len(options.Headers) != 0 {
+		t.Fatalf("resolver headers should be root-only: %+v", options.Headers)
 	}
 	if err := os.WriteFile("api.yaml", []byte("openapi: 3.1.0\ninfo: {title: Example, version: 1.0.0}\npaths: {}\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -223,5 +223,55 @@ func TestYAMLCoreNumbers(t *testing.T) {
 	}
 	if string(encoded) != `{"a":12,"b":10,"c":"1_000","d":18,"e":"2024-01-01","f":"1:20","g":2,"h":100,"i":12,"j":-12}` {
 		t.Fatalf("YAML Core result: %s", encoded)
+	}
+}
+
+func TestRedoclyParseDiagnostics(t *testing.T) {
+	cases := []struct {
+		name, source, message string
+		line, col             int
+	}{
+		{"deficient.yaml", "openapi: [\n", "deficient indentation", 2, 1},
+		{"duplicate.yaml", "openapi: 3.1.0\ninfo:\n  title: One\n  title: Two\n", "duplicated mapping key", 4, 3},
+		{"indent.yaml", "openapi: 3.1.0\ninfo:\n  title: X\n    title: Y\n", "bad indentation of a mapping entry", 4, 10},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path := writeConfigTestFile(t, c.name, c.source)
+			expected := fmt.Sprintf("%s in %q (%d:%d)", c.message, path, c.line, c.col)
+			_, err := Read(path)
+			if err == nil || err.Error() != expected {
+				t.Fatalf("Read error %v, want %s", err, expected)
+			}
+			_, err = OpenWithOptions(path, Options{})
+			var re *ReferenceError
+			if !errors.As(err, &re) || re.Kind != ParseDocument || err.Error() != expected {
+				t.Fatalf("Open error %v, want %s", err, expected)
+			}
+			_, err = Bundle(path)
+			if err == nil || err.Error() != expected {
+				t.Fatalf("Bundle error %v, want %s", err, expected)
+			}
+		})
+	}
+}
+
+func TestExternalRedoclyParseDiagnostic(t *testing.T) {
+	directory := t.TempDir()
+	bad := filepath.Join(directory, "bad.yaml")
+	api := filepath.Join(directory, "api.yaml")
+	if err := os.WriteFile(bad, []byte("Thing: [\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(api, []byte("openapi: 3.1.0\ninfo: {title: Test, version: 1.0.0}\npaths: {}\ncomponents:\n  schemas:\n    X: {$ref: './bad.yaml#/Thing'}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := BundleWithDiagnostics(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := fmt.Sprintf("deficient indentation in %q (2:1)", bad)
+	if len(result.Problems) != 2 || result.Problems[0].Source != bad || result.Problems[0].Pointer != "" || result.Problems[0].Message != "Failed to parse: "+message || result.Problems[1].Pointer != "#/components/schemas/X" || result.Problems[1].Message != "Can't resolve $ref: "+message {
+		t.Fatalf("unexpected malformed-ref problems: %+v", result.Problems)
 	}
 }

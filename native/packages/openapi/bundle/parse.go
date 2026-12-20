@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -47,7 +48,14 @@ func Read(path string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Parse(data)
+	value, err := Parse(data)
+	if err != nil {
+		if absolute, absErr := filepath.Abs(path); absErr == nil {
+			path = absolute
+		}
+		return nil, FormatParseError(path, data, err)
+	}
+	return value, nil
 }
 
 func parseNode(node *yaml.Node, active map[*yaml.Node]bool) (any, error) {
@@ -106,7 +114,7 @@ func parseMapping(node *yaml.Node, active map[*yaml.Node]bool) (any, error) {
 			return nil, err
 		}
 		if explicit[key] {
-			return nil, fmt.Errorf("duplicated mapping key %q at line %d", key, keyNode.Line)
+			return nil, &duplicateKeyError{key: key, line: keyNode.Line, column: keyNode.Column}
 		}
 		explicit[key] = true
 		value, err := parseNode(valueNode, active)

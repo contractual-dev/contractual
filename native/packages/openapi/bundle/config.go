@@ -5,87 +5,152 @@ package bundle
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/contractual-dev/contractual/native/packages/differs/core"
 )
 
-// Redocly derives the default config from a single CWD redocly.yaml file. Lint
-// settings do not change bundle behavior, while resolver settings are shared.
-func loadResolverOptions() (Options, error) {
-	config, err := loadConfig()
-	if err != nil {
-		return Options{}, err
-	}
-	return resolverOptions(config), nil
+// ConfigLayer is an ordered governance configuration layer. A built-in preset
+// has Preset set and Values nil; an authored layer has its canonical Source
+// and Values, with the root authored layer last. Depth is its nesting level;
+// root is 0 and extends entries are one level deeper.
+type ConfigLayer struct {
+	Source string
+	Depth  int
+	Preset string
+	Values *core.Object
 }
 
-func loadConfig() (*core.Object, error) {
-	if _, err := os.Stat("redocly.yaml"); os.IsNotExist(err) {
-		return core.NewObject(), nil
-	} else if err != nil {
-		return nil, err
+// ConfigLayers discovers the CWD redocly.yaml when path is empty. The layers
+// preserve extends order, including repeated preset applications and source
+// identities. The pinned resolver omits unresolved inherited documents and
+// active cycle edges, but a failure to read the root config is an error.
+func ConfigLayers(path string) ([]ConfigLayer, error) {
+	return ConfigLayersWithOptions(path, Options{})
+}
+
+// ConfigLayersWithOptions allows injection of the HTTP client for config
+// resolution (e.g. a custom transport or timeout). Non-nil explicitly supplied
+// Headers override the root's fetch settings, as a supplied Redocly resolver
+// does. A nil Headers slice uses only the root config's resolve.http.headers.
+func ConfigLayersWithOptions(path string, options Options) ([]ConfigLayer, error) {
+	if path == "" {
+		path = "redocly.yaml"
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			if err := rejectDefaultPlugin("."); err != nil {
+				return nil, err
+			}
+			return []ConfigLayer{{Preset: "recommended"}, {Preset: "diff-recommended"}}, nil
+		} else if err != nil {
+			return nil, err
+		}
 	}
-	source, err := canonicalSource("", "redocly.yaml")
+	source, err := canonicalSource("", path)
 	if err != nil {
 		return nil, err
 	}
-	return loadConfigAt(source, map[string]bool{})
-}
-func loadConfigAt(source string, active map[string]bool) (*core.Object, error) {
-	if active[source] {
-		return nil, fmt.Errorf("circular Redocly config extends: %s", source)
+	if !isHTTP(source) {
+		if err := rejectDefaultPlugin(filepath.Dir(source)); err != nil {
+			return nil, err
+		}
 	}
-	active[source] = true
-	defer delete(active, source)
-	loader := &documentLoader{docs: map[string]loadedDocument{}, failures: map[string]error{}}
+	loader := &documentLoader{docs: map[string]loadedDocument{}, failures: map[string]error{}, options: options}
 	document, err := loader.load(source, true)
 	if err != nil {
 		return nil, err
 	}
-	if document.value == nil || document.value == core.Undefined {
-		return core.NewObject(), nil
-	}
-	if document.object == nil {
+	if document.object == nil && core.Truthy(document.value) {
 		return nil, fmt.Errorf("Redocly configuration must be an object: %s", source)
 	}
-	result := core.NewObject()
-	if extends, ok := document.object.Get("extends").([]any); ok {
+	root := document.object
+	if root == nil {
+		root = core.NewObject()
+	}
+	rootOptions := ResolverOptions(root)
+	rootOptions.HTTPClient = options.HTTPClient
+	if options.Headers != nil {
+		rootOptions.Headers = options.Headers
+	}
+	loader.options = rootOptions
+	graph := configGraph{loader: loader, active: map[string]bool{}}
+	if err := graph.visit(source, root, 0); err != nil {
+		return nil, err
+	}
+	return graph.layers, nil
+}
+
+type configGraph struct {
+	loader *documentLoader
+	active map[string]bool
+	layers []ConfigLayer
+}
+
+func (g *configGraph) visit(source string, config *core.Object, depth int) error {
+	if g.active[source] {
+		return nil
+	}
+	g.active[source] = true
+	defer delete(g.active, source)
+	if extends, ok := config.Get("extends").([]any); ok {
 		for _, value := range extends {
 			name, ok := value.(string)
 			if !ok {
-				return nil, fmt.Errorf("Configuration format not detected in extends: values must be strings.")
+				if depth == 0 {
+					return fmt.Errorf("Configuration format not detected in extends: values must be strings.")
+				}
+				return fmt.Errorf("ref.startsWith is not a function")
 			}
-			if builtinPreset(name) {
+			if name == "" {
 				continue
 			}
-			if !isDocumentExtension(name) && !isHTTP(name) && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "/") {
+			if builtinPreset(name) {
+				g.layers = append(g.layers, ConfigLayer{Source: source, Depth: depth + 1, Preset: name})
+				continue
+			}
+			// Recheck presets are ignored by pinned Redocly without that optional plugin.
+			if strings.HasPrefix(name, "recheck/") {
+				continue
+			}
+			if !isConfigRef(name) {
 				if strings.Contains(name, "/") {
-					return nil, fmt.Errorf("unsupported Redocly plugin preset %q", name)
+					return fmt.Errorf("unsupported Redocly plugin preset %q", name)
 				}
-				return nil, fmt.Errorf("Invalid config %s: there is no such built-in config.", name)
+				return fmt.Errorf("Invalid config %s: there is no such built-in config.", name)
 			}
-			ref, e := canonicalSource(source, name)
-			if e != nil {
-				return nil, e
+			ref, err := canonicalSource(source, name)
+			if err != nil || g.active[ref] {
+				continue
 			}
-			if !isHTTP(ref) {
-				if _, e := os.Stat(ref); os.IsNotExist(e) {
-					continue
+			doc, err := g.loader.load(ref, false)
+			if err != nil {
+				continue
+			}
+			if doc.object == nil {
+				if core.Truthy(doc.value) {
+					return fmt.Errorf("ref.startsWith is not a function")
 				}
+				continue
 			}
-			parent, e := loadConfigAt(ref, active)
-			if e != nil {
-				return nil, e
+			if err := g.visit(ref, doc.object, depth+1); err != nil {
+				return err
 			}
-			mergeConfig(result, parent)
 		}
-	} else if document.object.Has("extends") && document.object.Get("extends") != nil {
-		return nil, fmt.Errorf("config?.extends?.some is not a function")
+	} else if config.Has("extends") && config.Get("extends") != nil {
+		if depth == 0 {
+			return fmt.Errorf("config?.extends?.some is not a function")
+		}
+		return fmt.Errorf("ref.startsWith is not a function")
 	}
-	mergeConfig(result, document.object)
-	return result, nil
+	g.layers = append(g.layers, ConfigLayer{Source: source, Depth: depth, Values: config})
+	return nil
+}
+func isConfigRef(name string) bool {
+	if isHTTP(name) || strings.HasPrefix(name, "file://") || strings.HasPrefix(name, "data:") {
+		return true
+	}
+	return filepath.Ext(name) != ""
 }
 func builtinPreset(name string) bool {
 	switch name {
@@ -94,22 +159,216 @@ func builtinPreset(name string) bool {
 	}
 	return false
 }
-func mergeConfig(dst, src *core.Object) {
+func rejectDefaultPlugin(dir string) error {
+	for _, name := range []string{"plugin.js", "plugin.cjs", "plugin.mjs"} {
+		path := filepath.Join(dir, "@theme", name)
+		if _, err := os.Stat(path); err == nil {
+			return fmt.Errorf("Redocly executable plugins are unsupported by the native bundler: %s", path)
+		}
+	}
+	return nil
+}
+
+// ConfigResolverOptions reads only the root authored layer's resolver options.
+// The pinned Redocly extends merger inherits governance, not resolve options.
+func ConfigResolverOptions(layers []ConfigLayer) Options {
+	for i := len(layers) - 1; i >= 0; i-- {
+		if layers[i].Values != nil {
+			return ResolverOptions(layers[i].Values)
+		}
+	}
+	return Options{}
+}
+func loadResolverOptions() (Options, error) {
+	layers, err := ConfigLayers("")
+	if err != nil {
+		return Options{}, err
+	}
+	return ConfigResolverOptions(layers), nil
+}
+
+func loadConfig() (*core.Object, error) {
+	layers, err := ConfigLayers("")
+	if err != nil {
+		return nil, err
+	}
+	return mergeBundleConfig(layers)
+}
+func mergeBundleConfig(layers []ConfigLayer) (*core.Object, error) {
+	result := core.NewObject()
+	if len(layers) > 0 && layers[len(layers)-1].Values != nil {
+		result = cloneValue(layers[len(layers)-1].Values).(*core.Object)
+		result.Delete("extends")
+	}
+	// Plugins are collected by Redocly at every authored config layer before
+	// applying overrides, including nested API aliases. Refuse executable entry
+	// points even when a later layer would replace their declaration.
+	for _, layer := range layers {
+		if layer.Values != nil {
+			if err := checkPluginDeclarations(layer.Values); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// Only governance sections are inherited by mergeExtends. Collapse each
+	// nested extends array before its parent consumes that result. In particular,
+	// the flattened global settings of an inherited config can override its own
+	// version-specific settings when merged at a later level.
+	merged := collapseTransforms(layers)
+	for _, key := range transformKeys() {
+		if value, ok := merged.Lookup(key); ok {
+			result.Set(key, value)
+		} else {
+			result.Delete(key)
+		}
+	}
+	return result, nil
+}
+
+// ValidateConfigLayers checks the executable extension boundary after
+// inheritance for the selected OpenAPI version, without evaluating any plugins.
+func ValidateConfigLayers(layers []ConfigLayer, version string) error {
+	config, err := mergeBundleConfig(layers)
+	if err != nil {
+		return err
+	}
+	return ensureSupportedBundleConfig(config, version)
+}
+
+type transformLayer struct {
+	depth  int
+	values *core.Object
+}
+
+func collapseTransforms(layers []ConfigLayer) *core.Object {
+	stack := []transformLayer{}
+	for _, layer := range layers {
+		first := len(stack)
+		for first > 0 && stack[first-1].depth > layer.Depth {
+			first--
+		}
+		values := layer.Values
+		if values == nil {
+			values = core.NewObject()
+		}
+		if core.Truthy(values.Get("extends")) {
+			inputs := make([]*core.Object, 0, len(stack)-first+1)
+			for _, child := range stack[first:] {
+				inputs = append(inputs, child.values)
+			}
+			inputs = append(inputs, values)
+			values = mergeTransformSections(inputs)
+		}
+		stack = append(stack[:first], transformLayer{depth: layer.Depth, values: values})
+	}
+	if len(stack) == 1 {
+		return stack[0].values
+	}
+	// A missing root config supplies the two default preset layers at depth zero.
+	inputs := make([]*core.Object, len(stack))
+	for i, layer := range stack {
+		inputs[i] = layer.values
+	}
+	return mergeTransformSections(inputs)
+}
+func transformKeys() []string {
+	result := []string{}
+	for _, category := range []string{"Preprocessors", "Decorators"} {
+		result = append(result, strings.ToLower(category))
+		for _, prefix := range []string{"oas2", "oas3_0", "oas3_1", "oas3_2"} {
+			result = append(result, prefix+category)
+		}
+	}
+	return result
+}
+func mergeTransformSections(inputs []*core.Object) *core.Object {
+	result := core.NewObject()
+	for _, category := range []string{"Preprocessors", "Decorators"} {
+		globalKey := strings.ToLower(category)
+		global := core.NewObject()
+		result.Set(globalKey, global)
+		sections := []string{}
+		for _, prefix := range []string{"oas2", "oas3_0", "oas3_1", "oas3_2"} {
+			key := prefix + category
+			sections = append(sections, key)
+			result.Set(key, core.NewObject())
+		}
+		for _, input := range inputs {
+			globalValues, _ := input.Get(globalKey).(*core.Object)
+			mergeSettings(global, globalValues, false)
+			for _, key := range sections {
+				section := result.Get(key).(*core.Object)
+				versionValues, _ := input.Get(key).(*core.Object)
+				mergeSettings(section, versionValues, false)
+				mergeSettings(section, globalValues, true)
+			}
+		}
+	}
+	return result
+}
+func mergeSettings(dst, src *core.Object, existingOnly bool) {
+	if src == nil {
+		return
+	}
 	for _, key := range src.Keys() {
-		if key == "extends" {
+		if existingOnly && !dst.Has(key) {
 			continue
 		}
 		value := src.Get(key)
-		if incoming, ok := value.(*core.Object); ok {
-			if existing, ok := dst.Get(key).(*core.Object); ok {
-				mergeConfig(existing, incoming)
+		if old, ok := dst.Get(key).(*core.Object); ok {
+			if severity, ok := value.(string); ok {
+				old = cloneValue(old).(*core.Object)
+				old.Set("severity", severity)
+				dst.Set(key, old)
 				continue
 			}
 		}
-		dst.Set(key, value)
+		dst.Set(key, cloneValue(value))
 	}
 }
-func resolverOptions(config *core.Object) Options {
+func checkPluginDeclarations(config *core.Object) error {
+	if config.Has("$ref") {
+		return fmt.Errorf("Redocly configuration-object $ref is unsupported by the native bundler")
+	}
+	if value, ok := config.Lookup("plugins"); ok && core.Truthy(value) {
+		if values, ok := value.([]any); !ok || len(values) > 0 {
+			return fmt.Errorf("Redocly executable plugins are unsupported by the native bundler")
+		}
+	}
+	if apis, ok := config.Get("apis").(*core.Object); ok {
+		for _, name := range apis.Keys() {
+			if alias, ok := apis.Get(name).(*core.Object); ok {
+				if err := checkPluginDeclarations(alias); err != nil {
+					return err
+				}
+				if extends, ok := alias.Get("extends").([]any); ok {
+					for _, value := range extends {
+						if extension, ok := value.(string); ok && extension != "" && !builtinPreset(extension) && !strings.HasPrefix(extension, "recheck/") {
+							return fmt.Errorf("Redocly alias-specific external extends %q is unsupported by the native bundler", extension)
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, key := range []string{"scorecardClassic", "scorecard"} {
+		if scorecard, ok := config.Get(key).(*core.Object); ok {
+			if levels, ok := scorecard.Get("levels").([]any); ok {
+				for _, value := range levels {
+					if level, ok := value.(*core.Object); ok {
+						if err := checkPluginDeclarations(level); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// ResolverOptions converts an authored root config into document resolver settings.
+func ResolverOptions(config *core.Object) Options {
 	options := Options{}
 	resolve, _ := config.Get("resolve").(*core.Object)
 	if resolve == nil {

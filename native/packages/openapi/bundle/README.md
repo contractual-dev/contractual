@@ -23,13 +23,38 @@ invalid refs and alias cycles. `Parse` and `Read` also support non-OpenAPI root
 values for config and external documents.
 
 The resolver loads `redocly.yaml` from the working directory, recognizes the
-pinned library's built-in preset names, inherits local/absolute config files,
-and applies configured HTTP header matching and environment lookups. Ordinary
-lint settings have no effect on bundling. Remote HTTP references are resolved
-through the HTTP client, with source caching. A remote document cannot access a
-local `file:` reference. The native bundler explicitly rejects configured JS
-plugins and active preprocessors/decorators; compatible execution of arbitrary
-Redocly plugins and the remaining decorator rules is a separate product scope.
+pinned library's built-in preset names, and supports local and HTTP(S) config
+`extends`, including relative nested URLs. `ConfigLayers` exposes inherited
+layers in postorder with source identity and depth so lint can preserve nested
+merge semantics. It caches source requests, skips active cycle edges and
+unresolved inherited documents (including HTTP non-success responses and malformed
+inherited YAML), and reapplies repeated layers in their authored order. Root
+config read/parse errors remain failures.
+
+Only the root config's `resolve.http.headers` and `doNotResolveExamples` affect
+resolution, as verified against Redocly 2.72.1. Headers match the requested URL
+and may use environment values. `ConfigResolverOptions(layers)` supplies these
+settings to `OpenWithOptions`, sharing the loaded config graph with lint. The
+HTTP client uses a 30-second default timeout, configurable through
+`ConfigLayersWithOptions` and `OpenWithOptions`; configured headers are matched
+with the native glob matcher. Redirected config sources use the requested URL as
+the base for relative links, matching the pinned resolver. A remote document
+cannot access a local `file:` reference.
+
+Contractual is intentionally entirely native. Executable Redocly JavaScript
+plugins (including automatically discovered `@theme` plugins and inherited
+plugin declarations) and active unsupported preprocessors/decorators fail with
+explicit errors. Projects requiring Node-based extensions can use the existing
+custom lint/diff command mechanism. Disabled inherited transformations are
+accepted after effective config merging. Alias-specific external extends and
+configuration-object `$ref` are also unsupported by this native boundary. No
+Node execution or silent plugin fallback is used. Full picomatch expression
+coverage for header URL globs and all YAML parser diagnostic variants remain
+additional parity coverage.
+
+Known malformed YAML diagnostics use the pinned Redocly reason and source position
+where covered, including deficient indentation, duplicate keys and bad mapping
+indentation. Underlying parser errors remain available through error wrapping.
 
 ## Verification
 
@@ -39,7 +64,7 @@ OpenAPI Core 2.72.1. The oracle reads all 18 existing OpenAPI fixtures in place,
 plus five authored-shape cases and four external/collision/mixed reference
 specimens in `testdata`. The supplemental tests exercise canonical reference
 lookup, missing pointer vs missing document, YAML Core parsing, inherited config,
-explicit plugin rejection, and HTTP transport with circular refs and headers.
+explicit plugin rejection, shared malformed YAML diagnostics, HTTP transport with circular refs and headers, and actual controlled HTTP/HTTPS config servers (nested relative refs, redirects, root headers, cache, cycles, timeout, repeated layers and error semantics).
 
 Regenerate the oracle only when intentionally updating the compatibility
 baseline, after installing the existing locked TS workspace dependencies:
