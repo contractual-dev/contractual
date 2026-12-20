@@ -2,12 +2,16 @@ name: Native version plan
 on:
   workflow_call:
     inputs:
-      version:
-        required: true
+      channel:
+        default: auto
         type: string
     outputs:
       commit:
         value: ${{ jobs.plan.outputs.commit }}
+      version:
+        value: ${{ jobs.plan.outputs.version }}
+      changed:
+        value: ${{ jobs.plan.outputs.changed }}
 permissions:
   contents: read
 jobs:
@@ -15,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       commit: ${{ steps.plan.outputs.commit }}
+      version: ${{ steps.plan.outputs.version }}
+      changed: ${{ steps.plan.outputs.changed }}
     steps:
       - name: Require trusted workflow ref
         run: test "$GITHUB_REF" = refs/heads/next
@@ -23,21 +29,96 @@ jobs:
           ref: next
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate the proposed native version
+      - name: Install the pinned semantic version utility
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/native-version-tools"
+          mkdir -p "$tools"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/caarlos0/svu/releases/download/v3.4.4/svu_3.4.4_linux_amd64.tar.gz \
+            --output "$tools/svu.tar.gz"
+          printf '%s  %s\n' f113776c1c4c2a2a3c6e27991efaa8071aafc1ec5644fa77ff809ec69aacd5da "$tools/svu.tar.gz" | sha256sum --strict -c -
+          tar -xzf "$tools/svu.tar.gz" -C "$tools" svu
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Calculate the native version from Conventional Commits
         id: plan
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           # Go v2+ requires a major-version module path migration.
           semver='(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?'
           version_pattern="^${semver}$"
-          [[ "$VERSION" =~ $version_pattern ]] || { echo '::error::Invalid proposed native version'; exit 1; }
           current_version=$(cat native/version/VERSION)
           [[ "$current_version" =~ $version_pattern ]] || { echo '::error::Invalid version manifest'; exit 1; }
           commit=$(git rev-parse HEAD)
-          existing_tag=$(git tag --list "v$VERSION")
-          test -z "$existing_tag"
+
+          roots=$(git -c versionsort.suffix=-beta. tag --list 'v*' --sort=-version:refname | grep -E "^v$semver$")
+          latest_root=$(sed -n '1p' <<< "$roots")
+          flags=(--tag.mode current --tag.pattern 'v[0-9]*')
+          test "$(svu current "${flags[@]}")" = "$latest_root" || { echo '::error::Latest root release tag is not on next or is unsupported'; exit 1; }
+          test "$latest_root" = "v$current_version" || { echo '::error::Finish the pending native version before planning another release'; exit 1; }
+
+          case "$CHANNEL" in
+            auto)
+              if [[ "$current_version" == *-beta.* ]]; then CHANNEL=beta; else CHANNEL=stable; fi
+              ;;
+            beta|stable) ;;
+            *) echo '::error::Invalid release channel'; exit 1 ;;
+          esac
+
+          # Match complete Conventional Commit headers (SVU's automatic
+          # command also matches feat/fix inside an unrelated subject).
+          # The strongest release-bearing commit selects the SVU increment.
+          breaking='^[[:alpha:]][[:alnum:]-]*(\([^)]*\))?!:[[:space:]]'
+          feature='^feat(\([^)]*\))?:[[:space:]]'
+          patch='^fix(\([^)]*\))?:[[:space:]]'
+          bump=''
+          reason=''
+          commits=$(git log --no-decorate --format=%H "$latest_root..HEAD")
+          while IFS= read -r sha; do
+            [[ -n "$sha" ]] || continue
+            subject=$(git show --no-patch --format=%s "$sha")
+            trailers=$(git show --no-patch --format=%B "$sha" | sed 's/^BREAKING CHANGE:/BREAKING-CHANGE:/' | git interpret-trailers --parse)
+            if [[ "$subject" =~ $breaking ]] || grep -E '^BREAKING-CHANGE:' <<< "$trailers" > /dev/null; then
+              bump=major
+              reason=$sha
+              break
+            elif [[ "$subject" =~ $feature && "$bump" != minor ]]; then
+              bump=minor
+              reason=$sha
+            elif [[ "$subject" =~ $patch && -z "$bump" ]]; then
+              bump=patch
+              reason=$sha
+            fi
+          done <<< "$commits"
+
+          VERSION=$current_version
+          if [[ -n "$bump" ]]; then
+            next=$(svu "$bump" "${flags[@]}")
+            VERSION=${next#v}
+            if [[ "$CHANNEL" == beta ]]; then
+              beta=0
+              if [[ "$current_version" == *-beta.* && "$VERSION" == "${current_version%-beta.*}" ]]; then
+                beta=$((10#${current_version##*.} + 1))
+              fi
+              VERSION="$VERSION-beta.$beta"
+            fi
+          elif [[ "$CHANNEL" == stable && "$current_version" == *-beta.* ]]; then
+            VERSION=${current_version%-beta.*}
+          fi
+
+          if [[ "$VERSION" == "$current_version" ]]; then
+            {
+              echo "commit=$commit"
+              echo "version=$current_version"
+              echo 'changed=false'
+            } >> "$GITHUB_OUTPUT"
+            echo "No releasable Conventional Commits after $latest_root. Current version remains $current_version." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$VERSION" =~ $version_pattern ]] || { echo '::error::Calculated native version requires unsupported version format or Go module major migration'; exit 1; }
+          test -z "$(git tag --list "v$VERSION")"
 
           # Compare the two supported channels as SemVer, with stable after beta.
           version_key() {
@@ -48,16 +129,24 @@ jobs:
           test "$candidate_key" != "$current_key"
           test "$(printf '%s\n' "$current_key" "$candidate_key" | sort -V | tail -n1)" = "$candidate_key"
 
-          roots=$(git -c versionsort.suffix=-beta. tag --list 'v*' --sort=-version:refname | grep -E "^v$semver$")
-          latest_root=$(sed -n '1p' <<< "$roots")
           latest_key=$(version_key "${latest_root#v}")
           test "$candidate_key" != "$latest_key"
           test "$(printf '%s\n' "$latest_key" "$candidate_key" | sort -V | tail -n1)" = "$candidate_key"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          {
+            echo "commit=$commit"
+            echo "version=$VERSION"
+            echo 'changed=true'
+          } >> "$GITHUB_OUTPUT"
           {
             echo '## Native version plan'
             echo "Current native version: $current_version"
             echo "Proposed native version: $VERSION"
             echo "Source commit: $commit"
             echo "Current root tag: $latest_root"
+            echo "Release channel: $CHANNEL"
+            if [[ -n "$bump" ]]; then
+              echo "Conventional Commit bump: $bump ($reason)"
+            else
+              echo 'Release selection: promote the existing beta to stable'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -2,10 +2,16 @@ name: Prepare Native Release
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Reviewed proposed version, without the v prefix
+      preview_version:
+        description: Exact calculated version reported by the reviewed preview
         required: true
         type: string
+      channel:
+        description: Same release channel selected in the preview
+        type: choice
+        options: [auto, beta, stable]
+        default: auto
+        required: true
       preview_commit:
         description: Exact next commit from the reviewed Native Release Preview
         required: true
@@ -23,19 +29,21 @@ jobs:
   plan:
     uses: ./.github/workflows/native-version-plan.yml
     with:
-      version: ${{ inputs.version }}
+      channel: ${{ inputs.channel }}
   prepare:
     needs: plan
-    if: github.ref == 'refs/heads/next'
+    if: github.ref == 'refs/heads/next' && needs.plan.outputs.changed == 'true'
     environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     env:
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      PREVIEW_VERSION: ${{ inputs.preview_version }}
       PREVIEW_COMMIT: ${{ inputs.preview_commit }}
       PLANNED_COMMIT: ${{ needs.plan.outputs.commit }}
+      PLANNED_CHANGED: ${{ needs.plan.outputs.changed }}
       GOTOOLCHAIN: go1.26.12
     steps:
       - uses: actions/checkout@v7
@@ -49,6 +57,8 @@ jobs:
           [[ "$PREVIEW_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid preview commit'; exit 1; }
           test "$PREVIEW_COMMIT" = "$PLANNED_COMMIT"
           test "$(git rev-parse HEAD)" = "$PLANNED_COMMIT"
+          test "$PLANNED_CHANGED" = true
+          test "$PREVIEW_VERSION" = "$VERSION"
       - run: test "$(go env GOVERSION)" = go1.26.12
       - run: go mod verify
       - run: go vet ./...

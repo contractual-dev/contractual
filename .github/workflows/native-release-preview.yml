@@ -2,9 +2,11 @@ name: Native Release Preview
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Proposed Go CLI version, without the v prefix
-        type: string
+      channel:
+        description: Release channel (auto continues the current channel)
+        type: choice
+        options: [auto, beta, stable]
+        default: auto
         required: true
 permissions:
   contents: read
@@ -12,12 +14,12 @@ jobs:
   plan:
     uses: ./.github/workflows/native-version-plan.yml
     with:
-      version: ${{ inputs.version }}
+      channel: ${{ inputs.channel }}
   preview:
     needs: plan
-    if: github.ref == 'refs/heads/next'
+    if: github.ref == 'refs/heads/next' && needs.plan.outputs.changed == 'true'
     uses: ./.github/workflows/native-package.yml
     with:
       commit: ${{ needs.plan.outputs.commit }}
       snapshot: true
-      version: ${{ inputs.version }}
+      version: ${{ needs.plan.outputs.version }}
