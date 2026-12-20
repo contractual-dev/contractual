@@ -5,22 +5,18 @@ package version
 
 import (
 	_ "embed"
-	"runtime/debug"
 	"strings"
 )
 
 //go:embed VERSION
 var manifest string
 
-// Current prefers the release build's injected version, then the Go module
-// version for source installations, and finally the reviewed manifest for
-// local and snapshot builds.
+// Current prefers the release build's injected version. Source installations
+// and ordinary builds use the reviewed manifest, even when Go embeds an
+// untagged commit's pseudo-version in the executable's build metadata.
 func Current(injected string) string {
 	if injected != "" {
 		return strings.TrimPrefix(injected, "v")
-	}
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		return strings.TrimPrefix(info.Main.Version, "v")
 	}
 	return strings.TrimSpace(manifest)
 }
