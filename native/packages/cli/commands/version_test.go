@@ -315,3 +315,114 @@ func TestVersionFilesystemDiagnostics(t *testing.T) {
 		p.absent(".contractual/changesets/change.md")
 	})
 }
+
+func TestApplyActionVersionUsesExplicitTagAndOrderedResults(t *testing.T) {
+	p := newVersionProject(t)
+	p.write(".contractual/changesets/a.md", "---\norders: patch\napi: minor\n---\n## orders\n- Fixed order\n\n## api\n- Added API route\n")
+	p.write(".contractual/changesets/z.md", "---\napi: major\n---\n## api\n- Removed route\n")
+	activePre := `{"tag":"beta","enteredAt":"2026-01-01T00:00:00.000Z","initialVersions":{"api":"1.0.0","orders":"2.0.0"}}`
+	p.write(".contractual/pre.json", activePre)
+
+	result, err := p.runtime().ApplyActionVersion("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := json.Marshal(types.VersionCommandResult{
+		Bumps: types.Array[types.BumpResult]{
+			{Contract: "orders", OldVersion: "2.0.0", NewVersion: "2.0.1", BumpType: types.BumpPatch, Changes: "- Fixed order"},
+			{Contract: "api", OldVersion: "1.0.0", NewVersion: "2.0.0", BumpType: types.BumpMajor, Changes: "- Added API route\n\n- Removed route"},
+		},
+		ConsumedChangesets: types.Array[string]{"a.md", "z.md"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := json.Marshal(result)
+	if err != nil || string(actual) != string(want) || p.out.Len() != 0 || p.err.Len() != 0 {
+		t.Fatalf("result=%s, want %s; err=%v stdout=%s stderr=%s", actual, want, err, p.out.String(), p.err.String())
+	}
+	spec := p.read("api.yaml")
+	if !strings.Contains(spec, "version: 2.0.0") || p.read(".contractual/snapshots/api.yaml") != spec ||
+		p.read(".contractual/pre.json") != activePre {
+		t.Fatal("explicit empty tag did not synchronize a stable version while preserving pre state")
+	}
+	p.absent(".contractual/changesets/a.md")
+	p.absent(".contractual/changesets/z.md")
+
+	p.write(".contractual/changesets/rc.md", "---\napi: minor\n---\n")
+	result, err = p.runtime().ApplyActionVersion("rc", false)
+	if err != nil || len(result.Bumps) != 1 || result.Bumps[0].NewVersion != "2.1.0-rc.0" ||
+		p.versions()["api"].Version != "2.1.0-rc.0" ||
+		p.read("api.yaml") != spec || p.read(".contractual/snapshots/api.yaml") != spec ||
+		p.read(".contractual/pre.json") != activePre {
+		t.Fatalf("explicit rc tag or sync override failed: result=%+v err=%v", result, err)
+	}
+}
+
+func TestApplyActionVersionStrictCleanupAndErrors(t *testing.T) {
+	t.Run("consume empty changeset", func(t *testing.T) {
+		p := newVersionProject(t)
+		p.write(".contractual/changesets/empty.md", "---\n{}\n---\nNo bump\n")
+		result, err := p.runtime().ApplyActionVersion("", true)
+		if err != nil || len(result.Bumps) != 0 || len(result.ConsumedChangesets) != 1 || result.ConsumedChangesets[0] != "empty.md" {
+			t.Fatalf("result=%+v err=%v", result, err)
+		}
+		p.absent(".contractual/changesets/empty.md")
+		p.absent("CHANGELOG.md")
+	})
+	t.Run("fixed", func(t *testing.T) {
+		p := newVersionProject(t)
+		p.write("contractual.yaml", versionConfigFixture+"versioning:\n  mode: fixed\n")
+		p.write(".contractual/changesets/change.md", "---\napi: minor\n---\n")
+		_, err := p.runtime().ApplyActionVersion("", true)
+		if err == nil || err.Error() != "Fixed versioning is not implemented. Use independent versioning." {
+			t.Fatalf("fixed error=%v", err)
+		}
+		p.read(".contractual/changesets/change.md")
+		if p.read(".contractual/versions.json") != versionRegistryFixture {
+			t.Fatal("invalid fixed versioning modified versions")
+		}
+	})
+	t.Run("unknown contracts", func(t *testing.T) {
+		p := newVersionProject(t)
+		p.write(".contractual/changesets/change.md", "---\napi: minor\nmissing-z: major\nmissing-a: patch\n---\n")
+		_, err := p.runtime().ApplyActionVersion("", true)
+		if err == nil || err.Error() != "Unknown contracts in changesets: missing-z, missing-a. No changesets were consumed." {
+			t.Fatalf("unknown error=%v", err)
+		}
+		p.read(".contractual/changesets/change.md")
+		if p.read(".contractual/versions.json") != versionRegistryFixture {
+			t.Fatal("unknown contract modified versions")
+		}
+		p.absent("CHANGELOG.md")
+	})
+	t.Run("strict changelog", func(t *testing.T) {
+		p := newVersionProject(t)
+		p.write(".contractual/changesets/change.md", "---\napi: patch\n---\n")
+		if err := os.Mkdir(filepath.Join(p.dir, "CHANGELOG.md"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		_, err := p.runtime().ApplyActionVersion("", true)
+		if err == nil || err.Error() != "EISDIR: illegal operation on a directory, read" {
+			t.Fatalf("changelog error=%v", err)
+		}
+		if p.versions()["api"].Version != "1.0.1" {
+			t.Fatal("the Action must persist the applied bump before a changelog failure")
+		}
+		p.read(".contractual/changesets/change.md")
+	})
+	t.Run("strict missing changeset", func(t *testing.T) {
+		p := newVersionProject(t)
+		p.write(".contractual/changesets/a.md", "---\napi: patch\n---\n")
+		p.write(".contractual/changesets/c.md", "---\napi: patch\n---\n")
+		dir := filepath.Join(p.dir, ".contractual", "changesets")
+		files := []types.ChangesetFile{{Filename: "a.md"}, {Filename: "b.md"}, {Filename: "c.md"}}
+		consumed, err := consumeVersionChangesets(dir, files, true)
+		if len(consumed) != 1 || consumed[0] != "a.md" || err == nil ||
+			versionPathDiagnostic(err) != "ENOENT: no such file or directory, unlink '"+filepath.Join(dir, "b.md")+"'" {
+			t.Fatalf("consumed=%v err=%v", consumed, err)
+		}
+		p.absent(".contractual/changesets/a.md")
+		p.read(".contractual/changesets/c.md")
+	})
+}

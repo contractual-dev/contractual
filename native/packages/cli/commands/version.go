@@ -137,18 +137,7 @@ func (r Runtime) Version(options VersionOptions) int {
 	readSpinner.Succeed(fmt.Sprintf("Found %d changeset(s)", len(files)))
 
 	aggregated := changesets.AggregateBumps(files)
-	contracts := make(map[string]types.ResolvedContract, len(cfg.Contracts))
-	for _, contract := range cfg.Contracts {
-		if _, exists := contracts[contract.Name]; !exists {
-			contracts[contract.Name] = contract
-		}
-	}
-	var unknown []string
-	for _, name := range order {
-		if _, exists := contracts[name]; !exists {
-			unknown = append(unknown, name)
-		}
-	}
+	contracts, unknown := versionContracts(cfg, order)
 	if len(unknown) > 0 {
 		return r.versionError(fmt.Errorf("Changesets reference unknown contracts: %s. No changesets were consumed.", strings.Join(unknown, ", ")))
 	}
@@ -171,25 +160,11 @@ func (r Runtime) Version(options VersionOptions) int {
 	// of contracts that occur later in the changeset order.
 	bumps := make([]types.BumpResult, 0, len(aggregated))
 	for _, name := range order {
-		bumpType := aggregated[name]
-		current, ok := manager.GetVersion(name)
-		if !ok {
-			current = changesets.DefaultVersion
-		}
-
-		var next string
-		if tag != "" {
-			next, err = changesets.IncrementVersionWithPreRelease(current, bumpType, tag)
-		} else {
-			next, err = changesets.IncrementVersion(current, bumpType)
-		}
+		bump, err := planVersionBump(manager, files, name, aggregated[name], tag)
 		if err != nil {
 			return r.versionError(err)
 		}
-		bumps = append(bumps, types.BumpResult{
-			Contract: name, OldVersion: current, NewVersion: next, BumpType: bumpType,
-			Changes: changesets.ExtractContractChanges(files, name),
-		})
+		bumps = append(bumps, bump)
 	}
 
 	if options.JSON {
@@ -229,18 +204,7 @@ func (r Runtime) Version(options VersionOptions) int {
 		bumpSpinner = out.StartSpinner("Applying version bumps...")
 	}
 	for _, bump := range bumps {
-		contract := contracts[bump.Contract]
-		if options.SyncVersion && contract.SyncVersion.Or(true) {
-			_, err := changesets.UpdateSpecVersion(contract.AbsolutePath, bump.NewVersion, contract.Type, func(message string) {
-				out.Errorln(message)
-			})
-			if err != nil {
-				return r.versionError(err)
-			}
-		}
-		// Snapshot the spec after synchronization and persist the previewed
-		// version, using the same path for release and pre-release increments.
-		if err := manager.SetVersion(bump.Contract, bump.NewVersion, contract.AbsolutePath); err != nil {
+		if err := r.applyVersionBump(manager, contracts[bump.Contract], bump, options.SyncVersion); err != nil {
 			return r.versionError(err)
 		}
 	}
@@ -265,13 +229,8 @@ func (r Runtime) Version(options VersionOptions) int {
 	if !options.JSON {
 		cleanupSpinner = out.StartSpinner("Cleaning up changesets...")
 	}
-	consumed := 0
-	for _, file := range files {
-		// A cleanup failure does not invalidate the already applied bumps.
-		if _, err := os.Stat(file.Path); err == nil && os.Remove(file.Path) == nil {
-			consumed++
-		}
-	}
+	consumedFiles, _ := consumeVersionChangesets(changesetsDir, files, false)
+	consumed := len(consumedFiles)
 	if cleanupSpinner != nil {
 		cleanupSpinner.Succeed(fmt.Sprintf("Removed %d changeset(s)", consumed))
 	}
@@ -296,6 +255,153 @@ func (r Runtime) Version(options VersionOptions) int {
 	out.Println()
 	out.Println(out.Green("Done!"), fmt.Sprintf("%d contract(s) versioned.", len(bumps)))
 	return 0
+}
+
+// ApplyActionVersion consumes changesets through the Action's machine protocol.
+// The tag is supplied by the Action, so an empty tag performs normal versioning
+// even when the project has a persisted pre-release state.
+func (r Runtime) ApplyActionVersion(preReleaseTag string, syncVersion bool) (types.VersionCommandResult, error) {
+	var result types.VersionCommandResult
+	cfg, err := config.LoadConfigWithWarnings(r.Cwd, r.Output.Err)
+	if err != nil {
+		return result, errors.New(versionPathDiagnostic(err))
+	}
+	if cfg.Versioning.Or(types.VersioningConfig{}).Mode == types.VersioningModeFixed {
+		return result, errors.New("Fixed versioning is not implemented. Use independent versioning.")
+	}
+	contractualDir := utils.FindContractualDir(cfg.ConfigDir)
+	if contractualDir == "" {
+		return result, errors.New("No .contractual directory found")
+	}
+
+	// The Action's inspection reads changesets beside the config. Its version
+	// workflow uses the discovered .contractual directory for registry writes
+	// and for removal of the consumed filenames.
+	files, order, err := changesets.ReadChangesetsWithOrder(filepath.Join(cfg.ConfigDir, utils.CONTRACTUAL_DIR, changesets.ChangesetsDir))
+	if err != nil {
+		return result, errors.New(versionPathDiagnostic(err))
+	}
+	aggregated := changesets.AggregateBumps(files)
+	contracts, unknown := versionContracts(cfg, order)
+	if len(unknown) > 0 {
+		return result, fmt.Errorf("Unknown contracts in changesets: %s. No changesets were consumed.", strings.Join(unknown, ", "))
+	}
+	manager, err := changesets.NewVersionManager(contractualDir)
+	if err != nil {
+		return result, errors.New(versionPathDiagnostic(err))
+	}
+
+	// The Action applies bumps in changeset order, while the CLI plans them
+	// all first to show a preview. Both use the same calculation and writes.
+	for _, name := range order {
+		bump, err := planVersionBump(manager, files, name, aggregated[name], preReleaseTag)
+		if err != nil {
+			return types.VersionCommandResult{}, err
+		}
+		if err := r.applyVersionBump(manager, contracts[name], bump, syncVersion); err != nil {
+			return types.VersionCommandResult{}, errors.New(versionPathDiagnostic(err))
+		}
+		result.Bumps = append(result.Bumps, bump)
+	}
+
+	// Unlike the interactive command, the Action propagates changelog and
+	// cleanup failures and consumes even changesets containing no bumps.
+	if err := changesets.AppendChangelog(filepath.Join(cfg.ConfigDir, "CHANGELOG.md"), result.Bumps); err != nil {
+		return types.VersionCommandResult{}, errors.New(versionPathDiagnostic(err))
+	}
+	result.ConsumedChangesets, err = consumeVersionChangesets(filepath.Join(contractualDir, changesets.ChangesetsDir), files, true)
+	if err != nil {
+		return types.VersionCommandResult{}, errors.New(versionPathDiagnostic(err))
+	}
+	return result, nil
+}
+
+// versionContracts returns the first configured contract for each name and
+// unknown names in the original changeset order.
+func versionContracts(cfg types.ResolvedConfig, order []string) (map[string]types.ResolvedContract, []string) {
+	contracts := make(map[string]types.ResolvedContract, len(cfg.Contracts))
+	for _, contract := range cfg.Contracts {
+		if _, exists := contracts[contract.Name]; !exists {
+			contracts[contract.Name] = contract
+		}
+	}
+	var unknown []string
+	for _, name := range order {
+		if _, exists := contracts[name]; !exists {
+			unknown = append(unknown, name)
+		}
+	}
+	return contracts, unknown
+}
+
+func planVersionBump(manager *changesets.VersionManager, files []types.ChangesetFile, name string, bumpType types.BumpType, tag string) (types.BumpResult, error) {
+	current, ok := manager.GetVersion(name)
+	if !ok {
+		current = changesets.DefaultVersion
+	}
+	var next string
+	var err error
+	if tag == "" {
+		next, err = changesets.IncrementVersion(current, bumpType)
+	} else {
+		next, err = changesets.IncrementVersionWithPreRelease(current, bumpType, tag)
+	}
+	if err != nil {
+		return types.BumpResult{}, err
+	}
+	return types.BumpResult{
+		Contract: name, OldVersion: current, NewVersion: next, BumpType: bumpType,
+		Changes: changesets.ExtractContractChanges(files, name),
+	}, nil
+}
+
+func (r Runtime) applyVersionBump(manager *changesets.VersionManager, contract types.ResolvedContract, bump types.BumpResult, syncVersion bool) error {
+	if syncVersion && contract.SyncVersion.Or(true) {
+		_, err := changesets.UpdateSpecVersion(contract.AbsolutePath, bump.NewVersion, contract.Type, func(message string) {
+			r.Output.Errorln(message)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	// Snapshot the spec after synchronization and persist the calculated
+	// version, using the same path for release and pre-release increments.
+	return manager.SetVersion(bump.Contract, bump.NewVersion, contract.AbsolutePath)
+}
+
+func consumeVersionChangesets(dir string, files []types.ChangesetFile, strict bool) ([]string, error) {
+	consumed := make([]string, 0, len(files))
+	for _, file := range files {
+		path := filepath.Join(dir, file.Filename)
+		if !strict {
+			// The CLI ignores cleanup failures, including files that no
+			// longer exist or whose symlink target has disappeared.
+			if _, err := os.Stat(path); err != nil {
+				continue
+			}
+		}
+		info, err := os.Lstat(path)
+		if err == nil {
+			if info.IsDir() {
+				err = &os.PathError{Op: "unlink", Path: path, Err: syscall.EISDIR}
+			} else {
+				err = os.Remove(path)
+			}
+		}
+		if err != nil {
+			if strict {
+				// The Action's unlinkSync reports the unlink operation.
+				var pathErr *os.PathError
+				if errors.As(err, &pathErr) {
+					err = &os.PathError{Op: "unlink", Path: path, Err: pathErr.Err}
+				}
+				return consumed, err
+			}
+			continue
+		}
+		consumed = append(consumed, file.Filename)
+	}
+	return consumed, nil
 }
 
 func printVersionPreview(out presentation.Output, bumps []types.BumpResult) {
