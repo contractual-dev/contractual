@@ -1,0 +1,137 @@
+{
+  "fixtures/circular-refs-base.yaml": {
+    "sha256": "e4acf476d8c5f9fa4a5e0502e9466c1eb776479b838a666e2801011e88a5dae7",
+    "problems": []
+  },
+  "fixtures/circular-refs-breaking.yaml": {
+    "sha256": "71bc9c52ca964a31d52b0d9e06a7169c6e25c9113237244f5b327d51b4685528",
+    "problems": []
+  },
+  "fixtures/petstore-31-base.yaml": {
+    "sha256": "5b88bc71efdd66f1b1d9fe065cbd6ce5453149b835364f439d6c8e1fd5e76600",
+    "problems": []
+  },
+  "fixtures/petstore-31-breaking-endpoint-removed.yaml": {
+    "sha256": "861958321f913c72d4e3e299435796ff4b9085a7f7f76074298cb71096bbf052",
+    "problems": []
+  },
+  "fixtures/petstore-31-breaking-required-param.yaml": {
+    "sha256": "7eb8bba3a2aaba94c9f620a7e4d034a1b7da19946e6b30375a2b15b2166b9808",
+    "problems": []
+  },
+  "fixtures/petstore-31-breaking-type-narrowed.yaml": {
+    "sha256": "50885a850a95ab16b39ccf21837c886df8acdbaf3dd72187f2f2eece41dc50cb",
+    "problems": []
+  },
+  "fixtures/petstore-31-description-changed.yaml": {
+    "sha256": "ffc72b84d3f8f5646187e552ef6bbb5da8d0a90ad987d636b7405db2ecd1d236",
+    "problems": []
+  },
+  "fixtures/petstore-31-nonbreaking-optional-param.yaml": {
+    "sha256": "1716353deb253b0d91aa1b68c3644670b2bfd84147d265862eb4f6ea14cad86e",
+    "problems": []
+  },
+  "fixtures/petstore-31-nonbreaking-type-widened.yaml": {
+    "sha256": "530fa7084f42a02cee3b4faa7f2597bd15b73c54f3f4269c55f71cf5ca0b3741",
+    "problems": []
+  },
+  "fixtures/petstore-base.yaml": {
+    "sha256": "9e1ed5c61ee51ed1b611a8c2ba60d436efe5f4a0d9c8b2769738a260d7462720",
+    "problems": []
+  },
+  "fixtures/petstore-breaking-endpoint-removed.yaml": {
+    "sha256": "417acf7dfedcb0f6e86637ec08fe16987388164f17febcda048a5946f04abe88",
+    "problems": []
+  },
+  "fixtures/petstore-breaking-type-changed.yaml": {
+    "sha256": "140f64f354ced1260bb41faa1835fa809c5c9cba610f5e6868ecc9f9e19e2719",
+    "problems": []
+  },
+  "fixtures/petstore-identical.yaml": {
+    "sha256": "9e1ed5c61ee51ed1b611a8c2ba60d436efe5f4a0d9c8b2769738a260d7462720",
+    "problems": []
+  },
+  "fixtures/petstore-nonbreaking-description.yaml": {
+    "sha256": "111f833d0634f7c47e7fdb8b4a92458ffa82d3cfc39f3822639d3d24cfde7508",
+    "problems": []
+  },
+  "fixtures/petstore-nonbreaking-endpoint-added.yaml": {
+    "sha256": "7d708dfda0e0aa211ba28aa149c6eaaf0afff649d6084dba2f332ae17b5939b6",
+    "problems": []
+  },
+  "fixtures/request-goals-optional.yaml": {
+    "sha256": "d1cccdaa32608ad8af9042e801104f8c7878057d057e9642c46c1d3363620deb",
+    "problems": []
+  },
+  "fixtures/required-properties-base.yaml": {
+    "sha256": "142c29bfddceff0dd61fbd3e31aa11210daf331f0e65d38bf47178244a5df382",
+    "problems": []
+  },
+  "fixtures/response-goals-optional.yaml": {
+    "sha256": "53216707fbfadfe463cd6fbc4223a0d8e1642dcb8fb040cd558d0eea102a69c5",
+    "problems": []
+  },
+  "shape/absent.json": {
+    "sha256": "c40a21565382918c56a96fd9d7028b73abfb6720aa8b9dcd8ceeb7de050d2075",
+    "problems": []
+  },
+  "shape/empty.json": {
+    "sha256": "c40a21565382918c56a96fd9d7028b73abfb6720aa8b9dcd8ceeb7de050d2075",
+    "problems": []
+  },
+  "shape/null.json": {
+    "sha256": "c40a21565382918c56a96fd9d7028b73abfb6720aa8b9dcd8ceeb7de050d2075",
+    "problems": []
+  },
+  "shape/other-nulls.json": {
+    "sha256": "212a7e56b0cb4dfc6092c06617f0c542b806cbbb8774cbaf981abaa65228b82b",
+    "problems": []
+  },
+  "shape/null-response.json": {
+    "sha256": "b1db84a7d1bd1b258a2ca0468c95d7aee49669760676b7537b7989ae3846864e",
+    "problems": []
+  },
+  "external/api.yaml": {
+    "sha256": "a8bd8e812ecb1a90fd4a562171fea02b31c4f6bf3ce39d64bc6aa1697e714d0e",
+    "problems": []
+  },
+  "external/missing.yaml": {
+    "sha256": "e6695c914127d7efbfd2c613972aa4cc00584f855646845ca49a5aba4a51331f",
+    "problems": [
+      {
+        "rule": "bundler",
+        "severity": "error",
+        "path": "#/components/schemas/Root",
+        "message": "Can't resolve $ref: ENOENT: no such file or directory '<package>/testdata/external/absent.yaml'"
+      }
+    ]
+  },
+  "collision/api.json": {
+    "sha256": "f4d7a77b2370ac7f7737a42a4b3baa44e6d7ab5766649d4b5309519e1d1a27b2",
+    "problems": [
+      {
+        "rule": "bundler",
+        "severity": "warn",
+        "path": "#/components/schemas/First",
+        "message": "Two schemas are referenced with the same name but different content. Renamed Thing to Thing-2."
+      },
+      {
+        "rule": "bundler",
+        "severity": "warn",
+        "path": "#/components/schemas/Second",
+        "message": "Two schemas are referenced with the same name but different content. Renamed Thing to Thing-3."
+      }
+    ]
+  },
+  "refs/api.yaml": {
+    "sha256": "86ece990597bd59ad17ce3cd5649b89fceb6067024ef7d90a9eea8b4a1f07428",
+    "problems": [
+      {
+        "rule": "bundler",
+        "severity": "error",
+        "path": "#/components/schemas/Missing",
+        "message": "Can't resolve $ref"
+      }
+    ]
+  }
+}

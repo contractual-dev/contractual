@@ -1,0 +1,20 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Shape",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/x": {
+      "get": {
+        "parameters": null,
+        "responses": {
+          "200": {
+            "description": "ok",
+            "headers": {}
+          }
+        }
+      }
+    }
+  }
+}
