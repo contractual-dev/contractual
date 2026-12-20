@@ -176,16 +176,25 @@ if (typeof process.execve === 'function' && process.platform !== 'win32') {
 `;
 }
 
+function statIfPresent(file) {
+  try {
+    return lstatSync(file);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  }
+}
+
 function installLauncher(executable, trace) {
   // Refuse to change this path if it ever becomes a tracked file.
   execFileSync('git', ['check-ignore', '-q', '--', path.relative(root, launcherPath)], {
     cwd: root,
   });
   const dir = path.dirname(launcherPath);
-  const existed = existsSync(dir);
-  if (existed && !lstatSync(dir).isDirectory())
+  const previousDir = statIfPresent(dir);
+  if (previousDir && !previousDir.isDirectory())
     throw new Error(`Invalid CLI dist directory: ${dir}`);
-  const previous = existsSync(launcherPath) ? lstatSync(launcherPath) : undefined;
+  const previous = statIfPresent(launcherPath);
   if (previous && !previous.isFile())
     throw new Error(`Invalid prior CLI launcher: ${launcherPath}`);
   const previousBytes = previous ? readFileSync(launcherPath) : undefined;
@@ -206,7 +215,7 @@ function installLauncher(executable, trace) {
         chmodSync(launcherPath, previous.mode);
       } else {
         unlinkSync(launcherPath);
-        if (!existed) rmdirSync(dir);
+        if (!previousDir) rmdirSync(dir);
       }
     },
   };
@@ -328,6 +337,8 @@ async function main() {
           ...env,
           CONTRACTUAL_NATIVE_LAUNCHER_SHA256: launcher?.digest ?? '',
           CONTRACTUAL_NATIVE_TEST_REPORT: report,
+          JUNIT_OUTPUT_DIR: output,
+          JUNIT_OUTPUT_NAME: `${current}-junit`,
         });
         let traceError;
         try {

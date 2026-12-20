@@ -10,7 +10,13 @@ interface RuleMetadata {
 export const LINT_RULES = callNative<RuleMetadata[]>('jsonschema.lintRules').map((rule) => ({
   ...rule,
   check(schema: unknown, path: string, root: unknown): LintIssue[] {
-    return callNative('jsonschema.checkLintRule', { id: rule.id, schema, path, root });
+    return callNative('jsonschema.checkLintRule', {
+      id: rule.id,
+      schema,
+      path,
+      root,
+      sameRoot: schema === root,
+    });
   },
 }));
 
