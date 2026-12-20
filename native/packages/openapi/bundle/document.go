@@ -366,31 +366,58 @@ func isDocumentExtension(source string) bool {
 
 const defaultHTTPTimeout = 30 * time.Second
 
+// httpClient uses a request-scoped copy so redirect handling never mutates a
+// caller-supplied client or transport. Re-check configured URL patterns on
+// redirects: the standard client can otherwise copy arbitrary custom headers
+// with secret values to an unrelated destination.
+func (l *documentLoader) httpClient() *http.Client {
+	var client http.Client
+	if l.options.HTTPClient != nil {
+		client = *l.options.HTTPClient
+	}
+	if client.Timeout <= 0 {
+		client.Timeout = defaultHTTPTimeout
+	}
+	if len(l.options.Headers) == 0 {
+		return &client
+	}
+	redirectPolicy := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		for _, header := range l.options.Headers {
+			req.Header.Del(header.Name)
+		}
+		l.applyHeaders(req)
+		if redirectPolicy != nil {
+			return redirectPolicy(req, via)
+		}
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &client
+}
+func (l *documentLoader) applyHeaders(req *http.Request) {
+	for _, header := range l.options.Headers {
+		if !matchHeader(req.URL.String(), header.Matches) {
+			continue
+		}
+		value := header.Value
+		if header.EnvVariable != "" {
+			value = os.Getenv(header.EnvVariable)
+		}
+		req.Header.Set(header.Name, value)
+	}
+}
+
 func (l *documentLoader) read(source string) ([]byte, string, error) {
 	if isHTTP(source) {
-		client := l.options.HTTPClient
-		if client == nil {
-			client = &http.Client{Timeout: defaultHTTPTimeout}
-		} else if client.Timeout <= 0 {
-			// Preserve the caller's transport and redirect policy without mutating its
-			// client or permitting an unbounded request by default.
-			bounded := *client
-			bounded.Timeout = defaultHTTPTimeout
-			client = &bounded
-		}
+		client := l.httpClient()
 		req, err := http.NewRequest(http.MethodGet, source, nil)
 		if err != nil {
 			return nil, "", err
 		}
-		for _, h := range l.options.Headers {
-			if matchHeader(source, h.Matches) {
-				value := h.Value
-				if h.EnvVariable != "" {
-					value = os.Getenv(h.EnvVariable)
-				}
-				req.Header.Set(h.Name, value)
-			}
-		}
+		l.applyHeaders(req)
 		response, err := client.Do(req)
 		if err != nil {
 			return nil, "", err

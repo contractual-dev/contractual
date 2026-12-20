@@ -38,7 +38,10 @@ settings to `OpenWithOptions`, sharing the loaded config graph with lint. The
 HTTP client uses a 30-second default timeout, configurable through
 `ConfigLayersWithOptions` and `OpenWithOptions`; configured headers are matched
 with the native glob matcher. Redirected config sources use the requested URL as
-the base for relative links, matching the pinned resolver. A remote document
+the base for relative links, matching the pinned resolver. On every redirect
+the native client reapplies only headers matching the new destination. This
+intentionally avoids the pinned Fetch behavior of forwarding arbitrary custom
+headers to an unmatched cross-origin redirect destination. A remote document
 cannot access a local `file:` reference.
 
 Contractual is intentionally entirely native. Executable Redocly JavaScript

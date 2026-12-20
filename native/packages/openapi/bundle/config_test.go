@@ -367,3 +367,36 @@ func TestRemoteAliasConfigValidation(t *testing.T) {
 		t.Fatalf("alias config requests: %v", requests)
 	}
 }
+
+func TestRedirectHeadersRespectDestinationMatches(t *testing.T) {
+	target := loopbackServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("X-Scope-Secret"); got != "" {
+			t.Errorf("unmatched configured header leaked to redirect destination")
+		}
+		if got := r.Header.Get("Authorization"); got != "" {
+			t.Errorf("authorization leaked to redirect destination")
+		}
+		if got := r.Header.Get("X-Target"); got != "allowed" {
+			t.Errorf("destination-specific header not applied")
+		}
+		w.Header().Set("Content-Type", "application/yaml")
+		fmt.Fprint(w, "rules: {info-license: error}\n")
+	}))
+	source := loopbackServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Scope-Secret") != "synthetic" || r.Header.Get("Authorization") != "synthetic-auth" {
+			t.Error("matched source headers were not sent")
+		}
+		if r.Header.Get("X-Target") != "" {
+			t.Error("destination-only header sent to source")
+		}
+		http.Redirect(w, r, target.URL+"/base.yaml", http.StatusFound)
+	}))
+	path := writeConfigTestFile(t, "redocly.yaml", fmt.Sprintf("extends: ['%s/redirect.yaml']\nresolve:\n  http:\n    headers:\n      - name: X-Scope-Secret\n        matches: '%s/**'\n        value: synthetic\n      - name: Authorization\n        matches: '%s/**'\n        value: synthetic-auth\n      - name: X-Target\n        matches: '%s/**'\n        value: allowed\n", source.URL, source.URL, source.URL, target.URL))
+	layers, err := ConfigLayers(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(layers) != 2 {
+		t.Fatalf("redirected config failed to load: %v", layers)
+	}
+}
