@@ -4,12 +4,14 @@ package utils
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"strconv"
 	"strings"
 
+	"github.com/contractual-dev/contractual/native/packages/internal/yamldiagnostics"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -23,20 +25,34 @@ func ParseYAML(content []byte) (any, error) {
 		if err == io.EOF {
 			return nil, nil
 		}
-		return nil, err
+		return nil, yamlParserError(string(content), err)
 	}
 	var next yaml.Node
 	if err := decoder.Decode(&next); err != io.EOF {
 		if err != nil {
-			return nil, err
+			return nil, yamlParserError(string(content), err)
 		}
 		return nil, fmt.Errorf("source contains multiple documents")
 	}
-	state := yamlState{active: make(map[*yaml.Node]bool)}
+	state := yamlState{source: string(content), active: make(map[*yaml.Node]bool)}
 	return state.value(&document)
 }
 
+func yamlParserError(source string, err error) error {
+	if message := yamldiagnostics.UnknownAlias(err); message != "" {
+		return errors.New(message)
+	}
+	if message := yamldiagnostics.CompactMapping(source, err); message != "" {
+		return errors.New(message)
+	}
+	if issue := yamldiagnostics.Incomplete(source); issue != nil {
+		return errors.New(issue.Message)
+	}
+	return err
+}
+
 type yamlState struct {
+	source  string
 	active  map[*yaml.Node]bool
 	aliases int
 }
@@ -57,7 +73,7 @@ func (s *yamlState) value(node *yaml.Node) (any, error) {
 			}
 			name := jsString(key)
 			if _, exists := result[name]; exists {
-				return nil, fmt.Errorf("map keys must be unique at line %d, column %d", node.Content[i].Line, node.Content[i].Column)
+				return nil, errors.New(yamldiagnostics.At(s.source, "Map keys must be unique", node.Content[i].Line, node.Content[i].Column))
 			}
 			value, err := s.value(node.Content[i+1])
 			if err != nil {

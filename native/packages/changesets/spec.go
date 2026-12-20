@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/contractual-dev/contractual/native/packages/internal/yamldiagnostics"
 	"github.com/contractual-dev/contractual/native/packages/types"
 	"go.yaml.in/yaml/v3"
 )
@@ -141,12 +142,7 @@ func duplicateKey(node *yaml.Node) *yamlIssue {
 }
 
 func duplicateKeyMessage(source string, line, column int) string {
-	lines := strings.Split(source, "\n")
-	if line <= 0 || line > len(lines) {
-		return "Map keys must be unique"
-	}
-	first := max(0, line-2)
-	return fmt.Sprintf("Map keys must be unique at line %d, column %d:\n\n%s\n%s^\n", line, column, strings.Join(lines[first:line], "\n"), strings.Repeat(" ", max(0, column-1)))
+	return yamldiagnostics.At(source, "Map keys must be unique", line, column)
 }
 
 // yaml.v3 accepts outdented continuations in quoted block values that the

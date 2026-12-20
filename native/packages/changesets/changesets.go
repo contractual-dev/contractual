@@ -9,12 +9,12 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/contractual-dev/contractual/native/packages/internal/yamldiagnostics"
 	"github.com/contractual-dev/contractual/native/packages/types"
 	"go.yaml.in/yaml/v3"
 )
@@ -110,8 +110,6 @@ func (e *ChangesetParseError) Error() string {
 	return fmt.Sprintf("Failed to parse changeset %q: %s", e.Filename, e.Message)
 }
 
-var unknownAlias = regexp.MustCompile(`unknown anchor '([^']+)' referenced`)
-
 type ParsedChangesetContent struct {
 	Bumps         types.Object[types.BumpType] `json:"bumps"`
 	Body          string                       `json:"body"`
@@ -134,8 +132,8 @@ func ParseChangeset(content string) (ParsedChangesetContent, error) {
 		message := err.Error()
 		if _, known := incompleteYAML(yamlContent); known != "" {
 			message = known
-		} else if match := unknownAlias.FindStringSubmatch(message); len(match) == 2 {
-			message = "Unresolved alias (the anchor must be set before the alias): " + match[1]
+		} else if known := yamldiagnostics.UnknownAlias(err); known != "" {
+			message = known
 		}
 		return result, &ChangesetParseError{Message: "Invalid YAML in frontmatter: " + message}
 	}
