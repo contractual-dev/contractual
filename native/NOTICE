@@ -1,8 +1,9 @@
 Contractual native implementation
 
 The native implementation is licensed under Apache-2.0 (see LICENSE).
-The shared types are adapted from the MIT-licensed TypeScript implementation
-in packages/types. Its copyright and permission notice are reproduced below.
+The native implementation is adapted from the MIT-licensed TypeScript
+implementation in packages/. Its copyright and permission notice are
+reproduced below.
 
 MIT License
 
