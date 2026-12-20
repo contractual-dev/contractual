@@ -3,13 +3,11 @@
 package jsonschema
 
 import (
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/contractual-dev/contractual/native/packages/differs/core"
 	"github.com/contractual-dev/contractual/native/packages/types"
@@ -27,12 +25,12 @@ func LintJsonSchema(specPath string, options types.LintOptions) (types.LintResul
 	result := types.LintResult{SpecPath: specPath}
 	content, err := os.ReadFile(specPath)
 	if err != nil {
-		result.Errors = append(result.Errors, issue("/", "parse-error", failure, "Failed to read or parse schema: "+readErrorMessage(specPath, err)))
+		result.Errors = append(result.Errors, issue("/", "parse-error", failure, "Failed to read or parse schema: "+core.JSONReadError(specPath, err).Error()))
 		return result, nil
 	}
 	schema, err := core.ParseJSON(content)
 	if err != nil {
-		result.Errors = append(result.Errors, issue("/", "parse-error", failure, "Failed to read or parse schema: "+parseErrorMessage(content, err)))
+		result.Errors = append(result.Errors, issue("/", "parse-error", failure, "Failed to read or parse schema: "+core.JSONParseError(content, err).Error()))
 		return result, nil
 	}
 
@@ -178,17 +176,4 @@ func knownDraft(uri string) bool {
 	}
 	_, known := knownDraftPaths[strings.Join(normalized, "/")]
 	return known
-}
-
-func readErrorMessage(path string, err error) string {
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return "ENOENT: no such file or directory, open '" + path + "'"
-	case errors.Is(err, os.ErrPermission):
-		return "EACCES: permission denied, open '" + path + "'"
-	case errors.Is(err, syscall.EISDIR):
-		return "EISDIR: illegal operation on a directory, read"
-	default:
-		return err.Error()
-	}
 }

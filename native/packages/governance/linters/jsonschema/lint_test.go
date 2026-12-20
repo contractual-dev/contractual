@@ -278,12 +278,16 @@ func TestFileFixtures(t *testing.T) {
 
 func TestFileParseFailures(t *testing.T) {
 	tests := map[string]string{
-		"{not json}": "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
-		`{"a": 1,}`:  "Expected double-quoted property name in JSON at position 8 (line 1 column 9)",
-		`{"a":1`:     "Expected ',' or '}' after property value in JSON at position 6 (line 1 column 7)",
-		"":           "Unexpected end of JSON input",
-		`"abc`:       "Unterminated string in JSON at position 4 (line 1 column 5)",
-		"null true":  "Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)",
+		`{"type":`:       "Unexpected end of JSON input",
+		"not json":       "Unexpected token 'o', \"not json\" is not valid JSON",
+		`{"a":"\u12x4"}`: "Bad Unicode escape in JSON at position 10 (line 1 column 11)",
+		`"\u12`:          "Bad Unicode escape in JSON at position 5 (line 1 column 6)",
+		"{not json}":     "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+		`{"a": 1,}`:      "Expected double-quoted property name in JSON at position 8 (line 1 column 9)",
+		`{"a":1`:         "Expected ',' or '}' after property value in JSON at position 6 (line 1 column 7)",
+		"":               "Unexpected end of JSON input",
+		`"abc`:           "Unterminated string in JSON at position 4 (line 1 column 5)",
+		"null true":      "Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)",
 	}
 	for input, expected := range tests {
 		t.Run(input, func(t *testing.T) {

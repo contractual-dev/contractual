@@ -16,19 +16,19 @@ import (
 func DiffJSONSchema(oldPath, newPath string) (types.DiffResult, error) {
 	oldContent, err := os.ReadFile(oldPath)
 	if err != nil {
-		return types.DiffResult{}, fmt.Errorf("Failed to read old schema file \"%s\": %w", oldPath, err)
+		return types.DiffResult{}, fmt.Errorf("Failed to read old schema file \"%s\": %w", oldPath, core.JSONReadError(oldPath, err))
 	}
 	newContent, err := os.ReadFile(newPath)
 	if err != nil {
-		return types.DiffResult{}, fmt.Errorf("Failed to read new schema file \"%s\": %w", newPath, err)
+		return types.DiffResult{}, fmt.Errorf("Failed to read new schema file \"%s\": %w", newPath, core.JSONReadError(newPath, err))
 	}
 	oldSchema, err := core.ParseJSON(oldContent)
 	if err != nil {
-		return types.DiffResult{}, fmt.Errorf("Failed to parse old schema as JSON \"%s\": %w", oldPath, err)
+		return types.DiffResult{}, fmt.Errorf("Failed to parse old schema as JSON \"%s\": %w", oldPath, core.JSONParseError(oldContent, err))
 	}
 	newSchema, err := core.ParseJSON(newContent)
 	if err != nil {
-		return types.DiffResult{}, fmt.Errorf("Failed to parse new schema as JSON \"%s\": %w", newPath, err)
+		return types.DiffResult{}, fmt.Errorf("Failed to parse new schema as JSON \"%s\": %w", newPath, core.JSONParseError(newContent, err))
 	}
 	return DiffJSONSchemaObjects(oldSchema, newSchema), nil
 }

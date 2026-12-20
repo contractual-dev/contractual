@@ -1,19 +1,65 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package jsonschema
+package core
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"syscall"
 	"unicode/utf16"
 	"unicode/utf8"
 )
+
+// jsonDiagnosticError preserves the native cause for Go error inspection while
+// exposing the corresponding JavaScript diagnostic as its message.
+type jsonDiagnosticError struct {
+	message string
+	cause   error
+}
+
+func (err jsonDiagnosticError) Error() string { return err.message }
+func (err jsonDiagnosticError) Unwrap() error { return err.cause }
+
+// JSONReadError translates a file read failure into the message from Node's
+// filesystem API. The native error remains available via errors.Is/As.
+func JSONReadError(path string, err error) error {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		message = "ENOENT: no such file or directory, open '" + path + "'"
+	case errors.Is(err, syscall.ENOTDIR):
+		message = "ENOTDIR: not a directory, open '" + path + "'"
+	case errors.Is(err, os.ErrPermission):
+		message = "EACCES: permission denied, open '" + path + "'"
+	case errors.Is(err, syscall.EISDIR):
+		message = "EISDIR: illegal operation on a directory, read"
+	}
+	return jsonDiagnosticError{message: message, cause: err}
+}
+
+// JSONParseError translates an error returned by ParseJSON into the message
+// from JSON.parse. The original parse error remains available as its cause.
+func JSONParseError(content []byte, err error) error {
+	if err == nil {
+		return nil
+	}
+	return jsonDiagnosticError{message: parseErrorMessage(content, err), cause: err}
+}
 
 // parseErrorMessage translates syntax errors into the legacy JSON.parse
 // diagnostics. Go locations are byte offsets; JSON.parse locations count UTF-16
 // code units, including in a schema containing non-ASCII strings.
 func parseErrorMessage(content []byte, fallback error) string {
+	// Node reads the file as UTF-8 before JSON.parse. Decode ill-formed
+	// sequences the same way when deriving syntax offsets and context.
+	content = diagnosticUTF8(content)
 	var value any
 	err := json.Unmarshal(content, &value)
 	syntax, ok := err.(*json.SyntaxError)
@@ -25,16 +71,16 @@ func parseErrorMessage(content []byte, fallback error) string {
 	message := syntax.Error()
 	eof := message == "unexpected end of JSON input"
 	offset := int(syntax.Offset) - 1
-	if eof || strings.Contains(message, "numeric literal") && offset == len(content)-1 {
+	if eof || syntax.Offset == int64(len(content)) && strings.HasPrefix(message, "invalid character ' '") {
+		// Go's scanner may report a synthetic space at EOF for an incomplete
+		// number, literal or string escape. A sentinel distinguishes that
+		// from an actual invalid space and reveals the parser state.
+		probe := append(append([]byte(nil), content...), '?')
+		if probeError, ok := json.Unmarshal(probe, &value).(*json.SyntaxError); ok && probeError.Offset > int64(len(content)) {
+			eof = true
+			message = probeError.Error()
+		}
 		if eof {
-			offset = len(content)
-			// A sentinel reveals the parser state when an incomplete container
-			// ended at a point where a property name or delimiter was required.
-			probe := append(append([]byte(nil), content...), '?')
-			if e, ok := json.Unmarshal(probe, &value).(*json.SyntaxError); ok {
-				message = e.Error()
-			}
-		} else if content[offset] == '.' || content[offset] == 'e' || content[offset] == 'E' || content[offset] == '-' {
 			offset = len(content)
 		}
 	}
@@ -47,6 +93,9 @@ func parseErrorMessage(content []byte, fallback error) string {
 		}
 		return jsonPosition("Expected property name or '}'", source, offset)
 	case strings.Contains(message, "after object key:value pair"):
+		if leadingZero(source, offset) {
+			return jsonPosition("Unexpected number", source, offset)
+		}
 		return jsonPosition("Expected ',' or '}' after property value", source, offset)
 	case strings.Contains(message, "after object key"):
 		return jsonPosition("Expected ':' after property name", source, offset)
@@ -82,6 +131,26 @@ func parseErrorMessage(content []byte, fallback error) string {
 	}
 
 	return unexpectedJSONToken(source, offset)
+}
+
+// diagnosticUTF8 replaces each maximal ill-formed UTF-8 subsequence with
+// one replacement character, matching the UTF-8 decoder used by readFile.
+func diagnosticUTF8(content []byte) []byte {
+	if utf8.Valid(content) {
+		return content
+	}
+	var decoded bytes.Buffer
+	for len(content) > 0 {
+		r, size := utf8.DecodeRune(content)
+		if r == utf8.RuneError && size == 1 {
+			for size < len(content) && !utf8.FullRune(content[:size+1]) {
+				size++
+			}
+		}
+		decoded.WriteRune(r)
+		content = content[size:]
+	}
+	return decoded.Bytes()
 }
 
 func jsonPosition(message, source string, offset int) string {

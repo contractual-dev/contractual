@@ -4,10 +4,11 @@ package jsonschema
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/contractual-dev/contractual/native/packages/types"
@@ -99,20 +100,53 @@ func TestDiffJSONSchemaErrors(t *testing.T) {
 	if err := os.WriteFile(invalid, []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
+
+	missingMessage := "ENOENT: no such file or directory, open '" + missing + "'"
 	cases := []struct {
-		name, oldPath, newPath, prefix string
+		name, oldPath, newPath, want string
 	}{
-		{"old read error", missing, valid, "Failed to read old schema file \"" + missing + "\":"},
-		{"new read error", valid, missing, "Failed to read new schema file \"" + missing + "\":"},
-		{"read before parse", invalid, missing, "Failed to read new schema file \"" + missing + "\":"},
-		{"old parse error", invalid, valid, "Failed to parse old schema as JSON \"" + invalid + "\":"},
-		{"new parse error", valid, invalid, "Failed to parse new schema as JSON \"" + invalid + "\":"},
+		{"old read error", missing, valid, fmt.Sprintf("Failed to read old schema file \"%s\": %s", missing, missingMessage)},
+		{"new read error", valid, missing, fmt.Sprintf("Failed to read new schema file \"%s\": %s", missing, missingMessage)},
+		{"read before parse", invalid, missing, fmt.Sprintf("Failed to read new schema file \"%s\": %s", missing, missingMessage)},
+		{"old directory read error", dir, valid, fmt.Sprintf("Failed to read old schema file \"%s\": EISDIR: illegal operation on a directory, read", dir)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := DiffJSONSchema(tc.oldPath, tc.newPath)
-			if err == nil || !strings.HasPrefix(err.Error(), tc.prefix) {
-				t.Errorf("error = %v, want prefix %q", err, tc.prefix)
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+			if tc.oldPath == missing || tc.newPath == missing {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("missing-file cause lost: %v", err)
+				}
+			}
+		})
+	}
+
+	parseCases := []struct {
+		name, input, message string
+	}{
+		{"incomplete object", "{", "Expected property name or '}' in JSON at position 1 (line 1 column 2)"},
+		{"incomplete value", `{"type":`, "Unexpected end of JSON input"},
+		{"trailing comma", `{"a":1,}`, "Expected double-quoted property name in JSON at position 7 (line 1 column 8)"},
+		{"non JSON", "not json", "Unexpected token 'o', \"not json\" is not valid JSON"},
+		{"bad unicode escape", `{"a":"\u12x4"}`, "Bad Unicode escape in JSON at position 10 (line 1 column 11)"},
+	}
+	for _, tc := range parseCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(invalid, []byte(tc.input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := DiffJSONSchema(invalid, valid)
+			want := fmt.Sprintf("Failed to parse old schema as JSON \"%s\": %s", invalid, tc.message)
+			if err == nil || err.Error() != want {
+				t.Errorf("old error = %v, want %q", err, want)
+			}
+			_, err = DiffJSONSchema(valid, invalid)
+			want = fmt.Sprintf("Failed to parse new schema as JSON \"%s\": %s", invalid, tc.message)
+			if err == nil || err.Error() != want {
+				t.Errorf("new error = %v, want %q", err, want)
 			}
 		})
 	}
