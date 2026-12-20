@@ -122,19 +122,34 @@ func TestRemoteConfigLayersAndResolver(t *testing.T) {
 	if len(result.Problems) != 0 {
 		t.Fatalf("bundle problems: %+v", result.Problems)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	wantPaths := []string{"/cfg/base.yaml", "/cfg/nested.yaml", "/cfg/redirect.yaml", "/other/base.yaml", "/spec/schema.yaml"}
-	var paths []string
-	for _, req := range requests {
-		paths = append(paths, req.path)
-		if req.root != "root" || req.env != "secret-value" || req.inherited != "" {
-			t.Errorf("request headers %+v", req)
+	assertRequests := func() {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		wantPaths := []string{"/cfg/base.yaml", "/cfg/nested.yaml", "/cfg/redirect.yaml", "/other/base.yaml", "/spec/schema.yaml"}
+		var paths []string
+		for _, req := range requests {
+			paths = append(paths, req.path)
+			if req.root != "root" || req.env != "secret-value" || req.inherited != "" {
+				t.Errorf("request headers %+v", req)
+			}
 		}
+		if !reflect.DeepEqual(paths, wantPaths) {
+			t.Fatalf("source fetches %v, want %v", paths, wantPaths)
+		}
+		requests = nil
 	}
-	if !reflect.DeepEqual(paths, wantPaths) {
-		t.Fatalf("source fetches %v, want %v", paths, wantPaths)
+	assertRequests()
+	// Exercise the public Bundle consumer's actual CWD config discovery too.
+	t.Chdir(filepath.Dir(path))
+	direct, err := BundleWithDiagnostics(spec)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if !equalValue(direct.Root, result.Root) || len(direct.Problems) != 0 {
+		t.Fatalf("public bundle differs from shared loader result")
+	}
+	assertRequests()
 }
 
 func TestRemoteConfigUnresolvedCycleTimeoutAndPlugin(t *testing.T) {
@@ -270,5 +285,36 @@ func TestNestedConfigTransformMerge(t *testing.T) {
 	// Its merged global error is reapplied when consumed at the next level.
 	if err := ValidateConfigLayers([]ConfigLayer{{Depth: 2, Values: base}, {Depth: 1, Values: middle}, {Values: root}}, "3.1.0"); err == nil || !strings.Contains(err.Error(), "info-override") {
 		t.Fatalf("nested effective transform: %v", err)
+	}
+}
+
+func TestConfigRootNonObjectAndFragmentExtends(t *testing.T) {
+	for _, value := range []string{"42", "true", "false", "[]", "[one,two]", "foo", "null", ""} {
+		path := writeConfigTestFile(t, "redocly.yaml", value)
+		layers, err := ConfigLayers(path)
+		if err != nil || len(layers) != 1 || len(layers[0].Values.Keys()) != 0 {
+			t.Fatalf("root config %q: %+v %v", value, layers, err)
+		}
+	}
+	var base string
+	server := loopbackServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/yaml")
+		switch r.URL.Path {
+		case "/fragment.yaml":
+			fmt.Fprint(w, "nested:\n  extends: [./base.yaml]\n  rules: { info-license: error }\nrules: { info-license: warn }\n")
+		case "/base.yaml":
+			fmt.Fprint(w, "rules: { info-contact: warn }\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	base = server.URL
+	path := writeConfigTestFile(t, "redocly.yaml", fmt.Sprintf("extends: ['%s/fragment.yaml#/nested']\n", base))
+	layers, err := ConfigLayers(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(layers) != 3 || layers[0].Source != base+"/base.yaml" || layers[1].Pointer != "#/nested" || layers[1].Depth != 1 {
+		t.Fatalf("fragment layers: %+v", layers)
 	}
 }

@@ -14,13 +14,14 @@ import (
 
 // ConfigLayer is an ordered governance configuration layer. A built-in preset
 // has Preset set and Values nil; an authored layer has its canonical Source
-// and Values, with the root authored layer last. Depth is its nesting level;
+// Pointer and Values, with the root authored layer last. Depth is its nesting level;
 // root is 0 and extends entries are one level deeper.
 type ConfigLayer struct {
-	Source string
-	Depth  int
-	Preset string
-	Values *core.Object
+	Source  string
+	Pointer string
+	Depth   int
+	Preset  string
+	Values  *core.Object
 }
 
 // ConfigLayers discovers the CWD redocly.yaml when path is empty. The layers
@@ -61,9 +62,6 @@ func ConfigLayersWithOptions(path string, options Options) ([]ConfigLayer, error
 	if err != nil {
 		return nil, err
 	}
-	if document.object == nil && core.Truthy(document.value) {
-		return nil, fmt.Errorf("Redocly configuration must be an object: %s", source)
-	}
 	root := document.object
 	if root == nil {
 		root = core.NewObject()
@@ -75,7 +73,7 @@ func ConfigLayersWithOptions(path string, options Options) ([]ConfigLayer, error
 	}
 	loader.options = rootOptions
 	graph := configGraph{loader: loader, active: map[string]bool{}}
-	if err := graph.visit(source, root, 0); err != nil {
+	if err := graph.visit(source, "#/", root, 0); err != nil {
 		return nil, err
 	}
 	return graph.layers, nil
@@ -87,12 +85,13 @@ type configGraph struct {
 	layers []ConfigLayer
 }
 
-func (g *configGraph) visit(source string, config *core.Object, depth int) error {
-	if g.active[source] {
+func (g *configGraph) visit(source, pointer string, config *core.Object, depth int) error {
+	id := source + "\x00" + pointer
+	if g.active[id] {
 		return nil
 	}
-	g.active[source] = true
-	defer delete(g.active, source)
+	g.active[id] = true
+	defer delete(g.active, id)
 	if extends, ok := config.Get("extends").([]any); ok {
 		for _, value := range extends {
 			name, ok := value.(string)
@@ -106,7 +105,7 @@ func (g *configGraph) visit(source string, config *core.Object, depth int) error
 				continue
 			}
 			if builtinPreset(name) {
-				g.layers = append(g.layers, ConfigLayer{Source: source, Depth: depth + 1, Preset: name})
+				g.layers = append(g.layers, ConfigLayer{Source: source, Pointer: pointer, Depth: depth + 1, Preset: name})
 				continue
 			}
 			// Recheck presets are ignored by pinned Redocly without that optional plugin.
@@ -119,21 +118,18 @@ func (g *configGraph) visit(source string, config *core.Object, depth int) error
 				}
 				return fmt.Errorf("Invalid config %s: there is no such built-in config.", name)
 			}
-			ref, err := canonicalSource(source, name)
-			if err != nil || g.active[ref] {
+			target, err := g.loader.resolve(name, source, map[string]bool{})
+			if err != nil || g.active[target.Source+"\x00"+target.Pointer] {
 				continue
 			}
-			doc, err := g.loader.load(ref, false)
-			if err != nil {
-				continue
-			}
-			if doc.object == nil {
-				if core.Truthy(doc.value) {
+			object, ok := target.Value.(*core.Object)
+			if !ok {
+				if core.Truthy(target.Value) {
 					return fmt.Errorf("ref.startsWith is not a function")
 				}
 				continue
 			}
-			if err := g.visit(ref, doc.object, depth+1); err != nil {
+			if err := g.visit(target.Source, target.Pointer, object, depth+1); err != nil {
 				return err
 			}
 		}
@@ -143,7 +139,7 @@ func (g *configGraph) visit(source string, config *core.Object, depth int) error
 		}
 		return fmt.Errorf("ref.startsWith is not a function")
 	}
-	g.layers = append(g.layers, ConfigLayer{Source: source, Depth: depth, Values: config})
+	g.layers = append(g.layers, ConfigLayer{Source: source, Pointer: pointer, Depth: depth, Values: config})
 	return nil
 }
 func isConfigRef(name string) bool {

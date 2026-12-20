@@ -24,8 +24,8 @@ values for config and external documents.
 
 The resolver loads `redocly.yaml` from the working directory, recognizes the
 pinned library's built-in preset names, and supports local and HTTP(S) config
-`extends`, including relative nested URLs. `ConfigLayers` exposes inherited
-layers in postorder with source identity and depth so lint can preserve nested
+`extends`, including relative nested URLs and URL-fragment pointers. `ConfigLayers` exposes inherited
+layers in postorder with source identity, canonical pointer and depth so lint can preserve nested
 merge semantics. It caches source requests, skips active cycle edges and
 unresolved inherited documents (including HTTP non-success responses and malformed
 inherited YAML), and reapplies repeated layers in their authored order. Root
