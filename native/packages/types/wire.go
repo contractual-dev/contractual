@@ -58,7 +58,7 @@ func (o Optional[T]) Or(fallback T) T {
 }
 
 func (o Optional[T]) MarshalJSON() ([]byte, error) {
-	return json.Marshal(o.value)
+	return encodeJSON(o.value)
 }
 
 func (o *Optional[T]) UnmarshalJSON(data []byte) error {
@@ -83,7 +83,7 @@ func (a Array[T]) MarshalJSON() ([]byte, error) {
 	if a == nil {
 		return []byte("[]"), nil
 	}
-	return json.Marshal([]T(a))
+	return encodeJSON([]T(a))
 }
 
 func (a *Array[T]) UnmarshalJSON(data []byte) error {
@@ -105,7 +105,7 @@ func (o Object[T]) MarshalJSON() ([]byte, error) {
 	if o == nil {
 		return []byte("{}"), nil
 	}
-	return json.Marshal(map[string]T(o))
+	return encodeJSON(map[string]T(o))
 }
 
 func (o *Object[T]) UnmarshalJSON(data []byte) error {
@@ -118,6 +118,18 @@ func (o *Object[T]) UnmarshalJSON(data []byte) error {
 	}
 	*o = values
 	return nil
+}
+
+// Leave HTML escaping to the enclosing encoder. Using json.Marshal here
+// would pre-escape strings even when the caller has disabled HTML escaping.
+func encodeJSON(value any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
 }
 
 // Preserve JSON numbers inside unknown, potentially nested values.

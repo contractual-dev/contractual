@@ -61,7 +61,7 @@ func (o ToolOverride) MarshalJSON() ([]byte, error) {
 	if o.disabled {
 		return []byte("false"), nil
 	}
-	return json.Marshal(o.command)
+	return encodeJSON(o.command)
 }
 
 func (o *ToolOverride) UnmarshalJSON(data []byte) error {

@@ -190,6 +190,51 @@ func TestEmptyCollections(t *testing.T) {
 	}
 }
 
+func TestWireHTMLEscaping(t *testing.T) {
+	const text = "<tag>& é שלום 🚀 \" \\ \u2028\u2029"
+	const quoted = `"<tag>& é שלום 🚀 \" \\ \u2028\u2029"`
+	const raw = `{"z":"<tag>&","a":[1.0,"🚀"]}`
+	cases := []struct {
+		name     string
+		value    any
+		expected string
+	}{
+		{"optional string", types.Some(text), quoted},
+		{"optional raw JSON", types.Some[any](json.RawMessage(raw)), raw},
+		{"array", types.Array[string]{text}, `[` + quoted + `]`},
+		{"object", types.Object[string]{"<key>&": text}, `{"<key>&":` + quoted + `}`},
+		{"override", types.StringOverride(text), quoted},
+		{"nested wrappers", types.Some(types.Array[types.Object[types.ToolOverride]]{
+			{"<key>&": types.StringOverride(text)},
+		}), `[{"<key>&":` + quoted + `}]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buffer bytes.Buffer
+			encoder := json.NewEncoder(&buffer)
+			encoder.SetEscapeHTML(false)
+			if err := encoder.Encode(tc.value); err != nil {
+				t.Fatal(err)
+			}
+			if got := buffer.String(); got != tc.expected+"\n" {
+				t.Errorf("got %q, want %q", got, tc.expected+"\n")
+			}
+		})
+	}
+
+	// A caller using default JSON escaping still controls the final output.
+	encoded, err := json.Marshal(types.Some(types.StringOverride("<tag>&")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(encoded), `"\u003ctag\u003e\u0026"`; got != want {
+		t.Errorf("default encoder got %q, want %q", got, want)
+	}
+	if _, err := json.Marshal(types.Some[any](make(chan int))); err == nil {
+		t.Fatal("expected an encoding error for an unsupported value")
+	}
+}
+
 func TestToolOverrideRejectsOtherJSONTypes(t *testing.T) {
 	for _, input := range []string{"true", "0", "123", "[]", "{}"} {
 		t.Run(input, func(t *testing.T) {

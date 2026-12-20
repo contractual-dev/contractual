@@ -47,6 +47,10 @@ dependencies. DTOs use the existing camelCase JSON keys.
   original spelling, including the empty root pointer and timestamp offsets
   or fractional precision. Validation and path construction belong to callers.
   JSON object member order is unspecified.
+- For JSON output matching JavaScript HTML character escaping, configure the
+  outer `json.Encoder` with `SetEscapeHTML(false)`. The wire types preserve
+  that setting. Go still emits Unicode escapes for U+2028 and U+2029 in typed
+  strings, which decode back to the original characters.
 - `SimpleVersionEntry.Released` is optional because older aggregate versions
   files contain entries with no release timestamp. The versions store should
   preserve unknown keys and member order in unaffected persisted entries when
