@@ -14,6 +14,9 @@ on:
       tag_ref:
         default: false
         type: boolean
+      wait_for_ci:
+        default: false
+        type: boolean
     outputs:
       version:
         value: ${{ jobs.identity.outputs.version }}
@@ -36,6 +39,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       REQUIRE_SIGNED_TAG: ${{ inputs.require_signed_tag }}
       TAG_REF: ${{ inputs.tag_ref }}
+      WAIT_FOR_CI: ${{ inputs.wait_for_ci }}
     steps:
       - name: Verify the requested workflow ref and identity format
         shell: bash
@@ -119,10 +123,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          attempts=1
+          if [[ "$WAIT_FOR_CI" == true ]]; then attempts=90; fi
           for workflow in ci.yml security-audit.yml; do
-            run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
-              -f branch=next -f event=push -f head_sha="$APPROVED_COMMIT" -f per_page=20 | \
-              jq -er --arg sha "$APPROVED_COMMIT" '.workflow_runs[0] | select(.head_sha == $sha and .head_branch == "next" and .event == "push" and .conclusion == "success") | .id')
+            run_id=''
+            for ((attempt=1; attempt<=attempts; attempt++)); do
+              run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
+                -f branch=next -f event=push -f head_sha="$APPROVED_COMMIT" -f per_page=20 | \
+                jq -c --arg sha "$APPROVED_COMMIT" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "next" and .event == "push")][0]')
+              if [[ "$run" != null && "$(jq -r .status <<< "$run")" == completed ]]; then
+                test "$(jq -r .conclusion <<< "$run")" = success
+                run_id=$(jq -er .id <<< "$run")
+                break
+              fi
+              if ((attempt < attempts)); then sleep 10; fi
+            done
+            test -n "$run_id" || { echo "::error::Successful $workflow run for $APPROVED_COMMIT was not available"; exit 1; }
             if [[ "$workflow" == ci.yml ]]; then job_name=CI; else job_name='Dependency audit'; fi
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=latest&per_page=100" | \
               jq -e --arg name "$job_name" '[.jobs[] | select(.name == $name)] | length == 1 and .[0].conclusion == "success"' > /dev/null

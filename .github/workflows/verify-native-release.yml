@@ -28,9 +28,9 @@ jobs:
     with:
       commit: ${{ inputs.commit }}
       tag: ${{ inputs.tag }}
+      tag_ref: ${{ github.ref_type == 'tag' }}
   download:
     needs: identity
-    if: github.ref == 'refs/heads/next'
     runs-on: ubuntu-latest
     outputs:
       artifact: native-published-${{ github.run_attempt }}

@@ -1,13 +1,11 @@
 name: Build Native Release Candidate
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       commit:
-        description: Exact approved commit of the signed native tag
         type: string
         required: true
       tag:
-        description: Exact signed tag; dispatch this workflow on this same tag ref
         type: string
         required: true
 permissions:

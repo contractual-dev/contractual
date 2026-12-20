@@ -3,8 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       preview_version:
-        description: Exact calculated version reported by the reviewed preview
-        required: true
+        description: Optional exact version from the reviewed preview (supply with preview commit)
+        required: false
         type: string
       channel:
         description: Same release channel selected in the preview
@@ -13,12 +13,12 @@ on:
         default: auto
         required: true
       preview_commit:
-        description: Exact next commit from the reviewed Native Release Preview
-        required: true
+        description: Optional exact commit from the reviewed preview (supply with preview version)
+        required: false
         type: string
       release_notes:
-        description: Release notes to review in the version PR
-        required: true
+        description: Optional additional notes for the generated changelog
+        required: false
         type: string
 permissions:
   contents: read
@@ -44,6 +44,7 @@ jobs:
       PREVIEW_COMMIT: ${{ inputs.preview_commit }}
       PLANNED_COMMIT: ${{ needs.plan.outputs.commit }}
       PLANNED_CHANGED: ${{ needs.plan.outputs.changed }}
+      PREVIOUS_TAG: ${{ needs.plan.outputs.base_tag }}
       GOTOOLCHAIN: go1.26.12
     steps:
       - uses: actions/checkout@v7
@@ -54,11 +55,14 @@ jobs:
       - name: Require the exact previewed source
         shell: bash
         run: |
-          [[ "$PREVIEW_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid preview commit'; exit 1; }
-          test "$PREVIEW_COMMIT" = "$PLANNED_COMMIT"
+          test "$PLANNED_COMMIT" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$PLANNED_COMMIT"
           test "$PLANNED_CHANGED" = true
-          test "$PREVIEW_VERSION" = "$VERSION"
+          if [[ -n "$PREVIEW_COMMIT" || -n "$PREVIEW_VERSION" ]]; then
+            [[ "$PREVIEW_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid or missing preview commit'; exit 1; }
+            test "$PREVIEW_COMMIT" = "$PLANNED_COMMIT"
+            test "$PREVIEW_VERSION" = "$VERSION"
+          fi
       - run: test "$(go env GOVERSION)" = go1.26.12
       - run: go mod verify
       - run: go vet ./...
@@ -88,11 +92,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
-          test -n "${RELEASE_NOTES//[[:space:]]/}"
-          branch="chore/native-release-${GITHUB_RUN_ID}"
+          branch="chore/native-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           git switch -c "$branch"
           printf '%s\n' "$VERSION" > native/version/VERSION
-          printf '# Contractual %s\n\n%s\n' "$VERSION" "$RELEASE_NOTES" > native/version/RELEASE_NOTES.md
+          {
+            printf '# Contractual %s\n\n' "$VERSION"
+            if [[ -n "${RELEASE_NOTES//[[:space:]]/}" ]]; then
+              printf '%s\n\n' "$RELEASE_NOTES"
+            fi
+            echo '## Changes'
+            echo
+            commits=$(git log --no-merges --format=%H "$PREVIOUS_TAG..$PLANNED_COMMIT")
+            if [[ -n "$commits" ]]; then
+              while IFS= read -r sha; do
+                git show --no-patch --format='- %s (%h)' "$sha"
+                trailers=$(git show --no-patch --format=%B "$sha" | sed 's/^BREAKING CHANGE:/BREAKING-CHANGE:/' | git interpret-trailers --parse --unfold)
+                while IFS= read -r trailer; do
+                  if [[ "$trailer" == BREAKING-CHANGE:* ]]; then
+                    printf '  - **Breaking change:**%s\n' "${trailer#BREAKING-CHANGE:}"
+                  fi
+                done <<< "$trailers"
+              done <<< "$commits"
+            else
+              echo '- Graduate the existing prerelease to stable.'
+            fi
+            echo
+            printf '[Full changelog](https://github.com/%s/compare/%s...%s)\n' "$GITHUB_REPOSITORY" "$PREVIOUS_TAG" "$PLANNED_COMMIT"
+          } > native/version/RELEASE_NOTES.md
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add native/version/VERSION native/version/RELEASE_NOTES.md
@@ -107,7 +133,7 @@ jobs:
           RELEASE_BRANCH: ${{ steps.branch.outputs.branch }}
         run: |
           title="chore: prepare native release v$VERSION"
-          body='Review the native version and release notes. Signing the tag and publishing the binary release require separate explicit approvals from Omer.'
+          body='Review the calculated version and generated changelog. Merging this PR starts protected tag signing. Approve that deployment only for the exact reviewed version, then manually run Publish Native Release on the verified signed tag.'
           errors="$RUNNER_TEMP/native-release-pr-error.log"
           if url=$(gh pr create --base next --head "$RELEASE_BRANCH" --title "$title" --body "$body" 2> "$errors"); then
             echo "Version PR: $url" >> "$GITHUB_STEP_SUMMARY"

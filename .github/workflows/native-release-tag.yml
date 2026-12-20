@@ -1,5 +1,8 @@
 name: Sign Native Release Tag
 on:
+  pull_request:
+    types: [closed]
+    branches: [next]
   workflow_dispatch:
     inputs:
       commit:
@@ -17,22 +20,64 @@ concurrency:
   group: release
   cancel-in-progress: false
 jobs:
+  plan:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/next') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.event.pull_request.head.ref, 'chore/native-release-'))
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      tag: ${{ steps.source.outputs.tag }}
+    env:
+      APPROVED_COMMIT: ${{ github.event.pull_request.merge_commit_sha || inputs.commit }}
+      REQUESTED_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Require a reviewed next commit
+        shell: bash
+        run: |
+          test "$GITHUB_REF" = refs/heads/next
+          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.APPROVED_COMMIT }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the reviewed native version
+        id: source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
+          version=$(cat native/version/VERSION)
+          tag="v$version"
+          [[ "$tag" =~ ^v(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]]
+          if [[ -n "$REQUESTED_TAG" && "$REQUESTED_TAG" != "$tag" ]]; then
+            echo '::error::Requested tag does not match the reviewed version'
+            exit 1
+          fi
+          {
+            echo "commit=$APPROVED_COMMIT"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
   identity:
+    needs: plan
     uses: ./.github/workflows/native-release-identity.yml
     with:
-      commit: ${{ inputs.commit }}
-      tag: ${{ inputs.tag }}
+      commit: ${{ needs.plan.outputs.commit }}
+      tag: ${{ needs.plan.outputs.tag }}
       require_signed_tag: false
+      wait_for_ci: true
   sign:
-    needs: identity
+    needs: [plan, identity]
     if: github.ref == 'refs/heads/next'
     environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      APPROVED_COMMIT: ${{ inputs.commit }}
-      TAG: ${{ inputs.tag }}
+      APPROVED_COMMIT: ${{ needs.plan.outputs.commit }}
+      TAG: ${{ needs.plan.outputs.tag }}
       VERIFIED_TAG_OBJECT: ${{ needs.identity.outputs.tag_object }}
       RELEASE_FINGERPRINT: ${{ vars.NATIVE_RELEASE_GPG_FINGERPRINT }}
     steps:

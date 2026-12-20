@@ -2,17 +2,9 @@ name: Publish Native Release
 on:
   workflow_dispatch:
     inputs:
-      commit:
-        description: Full approved version PR commit on next
-        required: true
-        type: string
-      tag:
-        description: Exact existing signed native source tag
-        required: true
-        type: string
       candidate_run:
-        description: Successful native candidate workflow run ID approved by Omer
-        required: true
+        description: Optional earlier Publish Native Release run containing the attested candidate to resume
+        required: false
         type: string
 permissions:
   contents: read
@@ -25,28 +17,83 @@ jobs:
   identity:
     uses: ./.github/workflows/native-release-identity.yml
     with:
-      commit: ${{ inputs.commit }}
-      tag: ${{ inputs.tag }}
-  publish:
+      commit: ${{ github.sha }}
+      tag: ${{ github.ref_name }}
+      tag_ref: true
+  state:
+    name: Inspect existing release
     needs: identity
-    if: github.ref == 'refs/heads/next'
-    environment: release
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.inspect.outputs.published }}
+    env:
+      TAG: ${{ github.ref_name }}
+      PRERELEASE: ${{ needs.identity.outputs.prerelease }}
+      RESUME_RUN: ${{ inputs.candidate_run }}
+    steps:
+      - name: Decide whether to build or verify an existing release
+        id: inspect
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -n "$RESUME_RUN" && ! "$RESUME_RUN" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::Invalid candidate run ID'
+            exit 1
+          fi
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          matching=$(jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]' <<< "$releases")
+          count=$(jq 'length' <<< "$matching")
+          test "$count" -le 1
+          published=false
+          if [[ "$count" == 1 ]]; then
+            if jq -e '.[0].draft == false' <<< "$matching" > /dev/null; then
+              jq -e --argjson prerelease "$PRERELEASE" '.[0] | .immutable == true and .prerelease == $prerelease' <<< "$matching" > /dev/null
+              published=true
+            elif [[ -z "$RESUME_RUN" ]]; then
+              echo '::error::Existing draft requires the original attested candidate. Re-run the failed jobs or supply its candidate run ID.'
+              exit 1
+            fi
+          fi
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+  candidate:
+    needs: [identity, state]
+    if: needs.state.outputs.published == 'false' && inputs.candidate_run == ''
+    uses: ./.github/workflows/native-candidate.yml
+    with:
+      commit: ${{ github.sha }}
+      tag: ${{ github.ref_name }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+  publish:
+    needs: [identity, state, candidate]
+    if: >-
+      !cancelled() && needs.identity.result == 'success' &&
+      needs.state.result == 'success' && needs.state.outputs.published == 'false' &&
+      (needs.candidate.result == 'success' ||
+       (needs.candidate.result == 'skipped' && inputs.candidate_run != ''))
+    environment: native-publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
       attestations: read
     env:
-      APPROVED_COMMIT: ${{ inputs.commit }}
-      TAG: ${{ inputs.tag }}
+      APPROVED_COMMIT: ${{ github.sha }}
+      TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.identity.outputs.version }}
       PRERELEASE: ${{ needs.identity.outputs.prerelease }}
       VERIFIED_TAG_OBJECT: ${{ needs.identity.outputs.tag_object }}
-      CANDIDATE_RUN: ${{ inputs.candidate_run }}
+      CANDIDATE_RUN: ${{ inputs.candidate_run || github.run_id }}
+      RESUME_RUN: ${{ inputs.candidate_run }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: next
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Require the successful candidate from the approved tag commit
@@ -55,14 +102,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]] || { echo '::error::Invalid candidate run ID'; exit 1; }
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
           test "$(git rev-parse "refs/tags/$TAG")" = "$VERIFIED_TAG_OBJECT"
           test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$APPROVED_COMMIT"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e \
-            --arg sha "$APPROVED_COMMIT" --arg repo "$GITHUB_REPOSITORY" \
-            '.path == ".github/workflows/native-candidate.yml" and .head_sha == $sha and
-             .head_repository.full_name == $repo and .event == "workflow_dispatch" and .conclusion == "success"' > /dev/null
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN")
+          jq -e --arg sha "$APPROVED_COMMIT" --arg repo "$GITHUB_REPOSITORY" \
+            '.path == ".github/workflows/native-release-publish.yml" and .head_sha == $sha and
+             .head_repository.full_name == $repo and .event == "workflow_dispatch"' <<< "$run" > /dev/null
+          if [[ -n "$RESUME_RUN" ]]; then
+            test "$CANDIDATE_RUN" != "$GITHUB_RUN_ID"
+            # A previous attempt may have failed after the tested candidate was
+            # attested. Verify the candidate provenance and bytes below before retrying.
+            test "$(jq -r .status <<< "$run")" = completed
+          fi
           git show "$APPROVED_COMMIT:native/version/RELEASE_NOTES.md" > "$RUNNER_TEMP/native-release-notes.md"
       - uses: actions/download-artifact@v8
+        if: inputs.candidate_run == ''
+        with:
+          name: native-release
+          path: candidate
+      - uses: actions/download-artifact@v8
+        if: inputs.candidate_run != ''
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.candidate_run }}
@@ -173,11 +234,14 @@ jobs:
           jq -e '.draft == false and .immutable == true' "$release" > /dev/null
           echo "Published immutable native release $TAG from candidate run $CANDIDATE_RUN." >> "$GITHUB_STEP_SUMMARY"
   verify:
-    needs: publish
+    needs: [identity, state, publish]
+    if: >-
+      !cancelled() && needs.identity.result == 'success' && needs.state.result == 'success' &&
+      (needs.state.outputs.published == 'true' || needs.publish.result == 'success')
     uses: ./.github/workflows/verify-native-release.yml
     with:
-      commit: ${{ inputs.commit }}
-      tag: ${{ inputs.tag }}
+      commit: ${{ github.sha }}
+      tag: ${{ github.ref_name }}
     permissions:
       contents: read
       actions: read
