@@ -95,6 +95,9 @@ jobs:
         run: |
           test "$(go env GOVERSION)" = go1.26.12
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
+          actual_version=$("$RUNNER_TEMP/contractual" --version)
+          expected_version=$(cat native/version/VERSION)
+          test "$actual_version" = "$expected_version"
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual-testbridge" ./native/e2e/bridge
           echo "CONTRACTUAL_NATIVE_CLI=$RUNNER_TEMP/contractual" >> "$GITHUB_ENV"
           echo "CONTRACTUAL_NATIVE_TEST_BRIDGE=$RUNNER_TEMP/contractual-testbridge" >> "$GITHUB_ENV"

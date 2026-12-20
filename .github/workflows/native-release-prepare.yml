@@ -66,7 +66,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm test:e2e
-      - name: Open the version PR
+      - name: Push the approved version branch
+        id: branch
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,5 +83,26 @@ jobs:
           git add native/version/VERSION native/version/RELEASE_NOTES.md
           git -c core.hooksPath=/dev/null commit -m "chore: prepare native release v$VERSION"
           git -c push.followTags=false -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
-          gh pr create --base next --head "$branch" --title "chore: prepare native release v$VERSION" \
-            --body 'Review the native version and release notes. Signing the tag and publishing the binary release require separate explicit approvals from Omer.'
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "Approved version branch: [$branch](https://github.com/$GITHUB_REPOSITORY/compare/next...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the version PR or report the maintainer fallback
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: ${{ steps.branch.outputs.branch }}
+        run: |
+          title="chore: prepare native release v$VERSION"
+          body='Review the native version and release notes. Signing the tag and publishing the binary release require separate explicit approvals from Omer.'
+          errors="$RUNNER_TEMP/native-release-pr-error.log"
+          if url=$(gh pr create --base next --head "$RELEASE_BRANCH" --title "$title" --body "$body" 2> "$errors"); then
+            echo "Version PR: $url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            cat "$errors" >&2
+            if grep -Fqi 'GitHub Actions is not permitted to create or approve pull requests' "$errors"; then
+              echo 'GitHub organization policy blocks workflow-created PRs. A maintainer must open the version PR from the approved branch above, targeting next, and obtain normal CI and review.' >> "$GITHUB_STEP_SUMMARY"
+              echo "PR title: $title" >> "$GITHUB_STEP_SUMMARY"
+            else
+              exit "$status"
+            fi
+          fi
