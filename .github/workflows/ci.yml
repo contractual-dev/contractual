@@ -10,27 +10,6 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  verify:
-    name: Verify (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24, 26]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 9.15.4
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm test:e2e
   native:
     name: Verify (Go)
     runs-on: ubuntu-latest
@@ -118,19 +97,17 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [verify, native, frozen-e2e, native-parity, native-package, native-smoke]
+    needs: [native, frozen-e2e, native-parity, native-package, native-smoke]
     runs-on: ubuntu-latest
     steps:
       - name: Require every verification job
         env:
-          NODE_RESULT: ${{ needs.verify.result }}
           GO_RESULT: ${{ needs.native.result }}
           FROZEN_E2E_RESULT: ${{ needs.frozen-e2e.result }}
           NATIVE_PARITY_RESULT: ${{ needs.native-parity.result }}
           NATIVE_PACKAGE_RESULT: ${{ needs.native-package.result }}
           NATIVE_SMOKE_RESULT: ${{ needs.native-smoke.result }}
         run: |
-          test "$NODE_RESULT" = success
           test "$GO_RESULT" = success
           test "$FROZEN_E2E_RESULT" = success
           test "$NATIVE_PARITY_RESULT" = success

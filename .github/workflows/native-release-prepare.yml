@@ -60,12 +60,17 @@ jobs:
           version: 9.15.4
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm test:e2e
+      - name: Verify the native CLI against the frozen suites
+        shell: bash
+        run: |
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
+          test "$("$RUNNER_TEMP/contractual" --version)" = "$(cat native/version/VERSION)"
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual-testbridge" ./native/e2e/bridge
+          CONTRACTUAL_NATIVE_CLI="$RUNNER_TEMP/contractual" \
+          CONTRACTUAL_NATIVE_TEST_BRIDGE="$RUNNER_TEMP/contractual-testbridge" \
+          node native/e2e/run.mjs all
       - name: Push the approved version branch
         id: branch
         shell: bash
