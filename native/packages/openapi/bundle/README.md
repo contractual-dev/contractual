@@ -46,8 +46,9 @@ plugins (including automatically discovered `@theme` plugins and inherited
 plugin declarations) and active unsupported preprocessors/decorators fail with
 explicit errors. Projects requiring Node-based extensions can use the existing
 custom lint/diff command mechanism. Disabled inherited transformations are
-accepted after effective config merging. Alias-specific external extends and
-configuration-object `$ref` are also unsupported by this native boundary. No
+accepted after effective config merging. Alias-specific config inheritance is loaded and checked for executable extensions,
+while alias rules remain inactive in the normal wrapper. Arbitrary
+configuration-object `$ref` is unsupported by this native boundary. No
 Node execution or silent plugin fallback is used. Full picomatch expression
 coverage for header URL globs and all YAML parser diagnostic variants remain
 additional parity coverage.

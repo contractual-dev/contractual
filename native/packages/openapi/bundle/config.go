@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -139,7 +140,53 @@ func (g *configGraph) visit(source, pointer string, config *core.Object, depth i
 		}
 		return fmt.Errorf("ref.startsWith is not a function")
 	}
+	// The pinned config API loads API alias/scorecard governance references,
+	// even though Contractual's normal lint/bundle calls never select an alias.
+	// Validate those isolated graphs with the same request cache, without
+	// merging their rule settings into the root configuration.
+	if err := g.visitScopedConfigs(source, pointer, config); err != nil {
+		return err
+	}
 	g.layers = append(g.layers, ConfigLayer{Source: source, Pointer: pointer, Depth: depth, Values: config})
+	return nil
+}
+func (g *configGraph) visitScopedConfigs(source, pointer string, config *core.Object) error {
+	if apis, ok := config.Get("apis").(*core.Object); ok {
+		for _, name := range apis.Keys() {
+			if alias, ok := apis.Get(name).(*core.Object); ok {
+				if err := g.visitScope(source, appendPointer(appendPointer(pointer, "apis"), name), alias); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for _, key := range []string{"scorecardClassic", "scorecard"} {
+		if scorecard, ok := config.Get(key).(*core.Object); ok {
+			if levels, ok := scorecard.Get("levels").([]any); ok {
+				for index, value := range levels {
+					if level, ok := value.(*core.Object); ok {
+						if err := g.visitScope(source, appendPointer(appendPointer(appendPointer(pointer, key), "levels"), strconv.Itoa(index)), level); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+func (g *configGraph) visitScope(source, pointer string, config *core.Object) error {
+	scoped := configGraph{loader: g.loader, active: g.active}
+	if err := scoped.visit(source, pointer, config, 0); err != nil {
+		return err
+	}
+	for _, layer := range scoped.layers {
+		if layer.Values != nil {
+			if err := checkPluginDeclarations(layer.Values); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 func isConfigRef(name string) bool {
@@ -337,13 +384,7 @@ func checkPluginDeclarations(config *core.Object) error {
 				if err := checkPluginDeclarations(alias); err != nil {
 					return err
 				}
-				if extends, ok := alias.Get("extends").([]any); ok {
-					for _, value := range extends {
-						if extension, ok := value.(string); ok && extension != "" && !builtinPreset(extension) && !strings.HasPrefix(extension, "recheck/") {
-							return fmt.Errorf("Redocly alias-specific external extends %q is unsupported by the native bundler", extension)
-						}
-					}
-				}
+
 			}
 		}
 	}

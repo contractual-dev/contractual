@@ -318,3 +318,52 @@ func TestConfigRootNonObjectAndFragmentExtends(t *testing.T) {
 		t.Fatalf("fragment layers: %+v", layers)
 	}
 }
+
+func TestRemoteAliasConfigValidation(t *testing.T) {
+	requests := map[string]int{}
+	var mu sync.Mutex
+	server := loopbackServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests[r.URL.Path]++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/yaml")
+		switch r.URL.Path {
+		case "/alias.yaml":
+			fmt.Fprint(w, "extends: [./nested.yaml]\nrules: { info-license: error }\n")
+		case "/nested.yaml":
+			fmt.Fprint(w, "rules: { info-contact: warn }\n")
+		case "/unknown.yaml":
+			fmt.Fprint(w, "extends: [unknown]\n")
+		case "/plugin.yaml":
+			fmt.Fprint(w, "plugins: [./plugin.mjs]\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	base := server.URL
+	probe := func(name string) ([]ConfigLayer, error) {
+		path := writeConfigTestFile(t, "redocly.yaml", fmt.Sprintf("rules: { info-license: warn }\napis:\n  probe:\n    root: ./spec.yaml\n    extends: [%s/%s.yaml]\n", base, name))
+		return ConfigLayers(path)
+	}
+	layers, err := probe("alias")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(layers) != 1 || layers[0].Values.Get("rules").(*core.Object).Get("info-license") != "warn" {
+		t.Fatalf("alias governance leaked into root: %+v", layers)
+	}
+	if _, err := probe("missing"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := probe("unknown"); err == nil || !strings.Contains(err.Error(), "no such built-in config") {
+		t.Fatalf("invalid alias preset: %v", err)
+	}
+	if _, err := probe("plugin"); err == nil || !strings.Contains(err.Error(), "executable plugins") {
+		t.Fatalf("alias plugin should fail: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if requests["/alias.yaml"] != 1 || requests["/nested.yaml"] != 1 {
+		t.Fatalf("alias config requests: %v", requests)
+	}
+}
