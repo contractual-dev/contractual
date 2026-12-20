@@ -26,3 +26,9 @@ media type preference, duplicate parameter indexing and boolean schemas.
 
 `patterns.json` adds invalid-pattern, lookahead, backreference and Unicode
 escape cases to exercise the property-addition pattern matching boundary.
+
+`external-diffs.json` adds direct file comparison cases against the same
+TypeScript oracle. It exercises a circular external schema, independent
+schemas with colliding component names, reference siblings and an unresolved
+external reference. Files are created in separate temporary directories for
+each version to test relative resolution.
