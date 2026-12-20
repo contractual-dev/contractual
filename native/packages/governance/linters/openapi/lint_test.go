@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/contractual-dev/contractual/native/packages/openapi/bundle"
@@ -27,8 +28,8 @@ func TestFixtureDiagnostics(t *testing.T) {
 		total += len(want)
 		t.Run(fixture, func(t *testing.T) {
 			spec := filepath.Join("../../../../..", "tests", "fixtures", "openapi", fixture)
-			config := newConfig()
-			if err := config.extend("recommended", ".", nil); err != nil {
+			config, err := presetConfig("recommended")
+			if err != nil {
 				t.Fatal(err)
 			}
 			got, err := lintFile(spec, config)
@@ -93,6 +94,84 @@ func TestRecommendedRuleSpecimens(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			if len(got) != len(specimen.Diagnostics) || len(got) > 0 && !reflect.DeepEqual(got, specimen.Diagnostics) {
+				t.Errorf("got %s\nwant %s", jsonString(got), jsonString(specimen.Diagnostics))
+			}
+		})
+	}
+}
+
+func TestOptionalRuleSpecimens(t *testing.T) {
+	testFileSpecimens(t, "testdata/optional-rule-cases.json")
+}
+func TestExampleEdgeSpecimens(t *testing.T) {
+	testFileSpecimens(t, "testdata/example-edge-cases.json")
+}
+func TestCombinedRuleSpecimens(t *testing.T) {
+	testFileSpecimens(t, "testdata/combined-diagnostics.json")
+}
+func testFileSpecimens(t *testing.T, fixture string) {
+	t.Helper()
+	data, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases map[string]struct {
+		Rule        string
+		Preset      string
+		Document    json.RawMessage
+		Files       map[string]json.RawMessage
+		Diagnostics []types.LintIssue
+		Settings    map[string]any
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for name, specimen := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for filename, content := range specimen.Files {
+				path := filepath.Join(dir, filename)
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, content, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(dir, "spec.json")
+			if err := os.WriteFile(path, specimen.Document, 0600); err != nil {
+				t.Fatal(err)
+			}
+			document, err := bundle.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			draft := str(document.Root.Get("openapi"))[:3]
+			var rules settings
+			if specimen.Preset != "" {
+				config, err := presetConfig(specimen.Preset)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rules = config.forDraft(draft)
+			} else {
+				setting, err := readSetting(specimen.Settings)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rules = settings{specimen.Rule: setting}
+			}
+			got, err := lintDocument(document.Root, location{document.Source, "#/"}, draft, rules, documentResolver(document), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range got {
+				got[i].Message = strings.ReplaceAll(got[i].Message, dir, "<case>")
+			}
 			if len(got) != len(specimen.Diagnostics) || len(got) > 0 && !reflect.DeepEqual(got, specimen.Diagnostics) {
 				t.Errorf("got %s\nwant %s", jsonString(got), jsonString(specimen.Diagnostics))
 			}

@@ -36,9 +36,9 @@ func Lint(specPath string, _ types.LintOptions) (types.LintResult, error) {
 }
 
 func lintFile(path string, conf *config) ([]types.LintIssue, error) {
-	document, err := bundle.Open(path)
+	document, err := bundle.OpenWithOptions(path, conf.resolverOptions)
 	if err != nil {
-		return nil, parseFileError(path, err)
+		return nil, err
 	}
 	version := document.Root.Get("openapi")
 	if version == nil || valueType(version) == "undefined" {
@@ -61,11 +61,14 @@ func lintFile(path string, conf *config) ([]types.LintIssue, error) {
 	if draft == "" {
 		return nil, fmt.Errorf("native OpenAPI lint does not support OpenAPI version %q", str(version))
 	}
+	if err := bundle.ValidateConfigLayers(conf.layers, str(version)); err != nil {
+		return nil, executableConfigError(err)
+	}
 	rules := conf.forDraft(draft)
 	if err := validateSettings(draft, rules); err != nil {
 		return nil, err
 	}
-	return lintDocument(document.Root, location{document.Source, "#/"}, draft, rules, documentResolver(document), conf.doNotResolveExamples)
+	return lintDocument(document.Root, location{document.Source, "#/"}, draft, rules, documentResolver(document), conf.resolverOptions.DoNotResolveExamples)
 }
 
 func documentResolver(document *bundle.Document) referenceResolver {

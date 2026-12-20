@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/contractual-dev/contractual/native/packages/differs/core"
 )
 
 type fieldType struct {
@@ -132,6 +134,7 @@ func (e *engine) structure(v *visit) bool {
 			continue
 		}
 		value := o.Get(key)
+		rawValue := value
 		field := descriptor.field(key, value)
 		at := v.at.child(key)
 		if field == nil {
@@ -147,19 +150,21 @@ func (e *engine) structure(v *visit) bool {
 			resolved, _, err := e.resolveValue(at, value)
 			if err == nil {
 				value = resolved
+			} else {
+				value = core.Undefined
 			}
 		}
-		if !e.checkField(field, value, key, at) {
+		if !e.checkField(field, value, rawValue, key, at) {
 			valid = false
 		}
 	}
 	return valid
 }
 
-func (e *engine) checkField(field *fieldType, value any, key string, at location) bool {
+func (e *engine) checkField(field *fieldType, value, rawValue any, key string, at location) bool {
 	if field.Items != nil && field.Items.Enum != nil {
 		for i, item := range list(value) {
-			e.checkField(field.Items, item, key, at.child(fmt.Sprint(i)))
+			e.checkField(field.Items, item, item, key, at.child(fmt.Sprint(i)))
 		}
 	}
 	if field.Enum != nil {
@@ -175,9 +180,9 @@ func (e *engine) checkField(field *fieldType, value any, key string, at location
 			e.report("struct", at, message)
 		}
 	} else if field.Type != "" && !matches(value, field.Type, false) {
-		e.report("struct", at, fmt.Sprintf("Expected type `%s` but got `%s`.", field.Type, valueType(value)))
+		e.report("struct", at, fmt.Sprintf("Expected type `%s` but got `%s`.", field.Type, valueType(rawValue)))
 		return false
-	} else if field.Items != nil && field.Items.Type != "" {
+	} else if valueType(rawValue) == "array" && field.Items != nil && field.Items.Type != "" {
 		for i, item := range list(value) {
 			if !matches(item, field.Items.Type, false) {
 				e.report("struct", at.child(fmt.Sprint(i)), fmt.Sprintf("Expected type `%s` but got `%s`.", field.Items.Type, valueType(item)))
@@ -185,7 +190,7 @@ func (e *engine) checkField(field *fieldType, value any, key string, at location
 		}
 	}
 	if field.Minimum != nil {
-		if n, ok := number(value); ok && n < *field.Minimum {
+		if n, ok := number(rawValue); ok && n < *field.Minimum {
 			e.report("struct", at, fmt.Sprintf("The value of the %s field must be greater than or equal to %g", key, *field.Minimum))
 		}
 	}

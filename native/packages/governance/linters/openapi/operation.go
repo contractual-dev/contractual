@@ -22,16 +22,17 @@ func (e *engine) operation(v *visit) {
 			e.report("operation-operationId-unique", v.at.child(id), "Every operation must have a unique `operationId`.")
 		}
 		e.operationIDs[id] = true
-		if !urlSafeID.MatchString(id) {
-			e.report("operation-operationId-url-safe", v.at.child("operationId"), "Operation `operationId` should not have URL invalid characters.")
-		}
+	}
+	e.operationTagDefined(v)
+	if id != "" && !urlSafeID.MatchString(id) {
+		e.report("operation-operationId-url-safe", v.at.child("operationId"), "Operation `operationId` should not have URL invalid characters.")
 	}
 	if v.ancestor("PathItem") != nil {
 		e.nonEmpty(v, "operation-operationId", "operationId")
 	}
 	e.nonEmpty(v, "operation-summary", "summary")
 	e.nonEmpty(v, "operation-description", "description")
-	e.optionalOperationTags(v)
+	e.operationSingularTag(v)
 	if p := v.ancestor("PathItem"); p != nil && !truth(o.Get("security")) {
 		exempt := false
 		for _, option := range list(e.option("security-defined", "exceptions")) {
@@ -83,15 +84,16 @@ func (e *engine) responses(v *visit) {
 }
 
 func (e *engine) pathItem(v *visit) {
+	if v.inPaths() && strings.Contains(v.key, "?") {
+		e.report("path-not-include-query", v.at, "Don't put query string items in the path, they belong in parameters with `in: query`.")
+	}
 	if strings.HasSuffix(v.key, "/") && v.key != "/" {
 		e.report("no-path-trailing-slash", v.raw, fmt.Sprintf("`%s` should not have a trailing slash.", v.key))
 	}
 	if strings.Contains(v.key, "{}") {
 		e.report("path-declaration-must-exist", v.at, "Path parameter declarations must be non-empty. `{}` is invalid.")
 	}
-	if v.inPaths() && strings.Contains(v.key, "?") {
-		e.report("path-not-include-query", v.at, "Don't put query string items in the path, they belong in parameters with `in: query`.")
-	}
+
 }
 
 type parsedPath struct {

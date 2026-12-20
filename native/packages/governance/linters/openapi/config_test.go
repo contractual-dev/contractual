@@ -3,11 +3,17 @@
 package openapi
 
 import (
+	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/contractual-dev/contractual/native/packages/types"
@@ -114,8 +120,6 @@ func TestUnsupportedConfigFailsExplicitly(t *testing.T) {
 	writeTestFile(t, "spec.yaml", orderSpec)
 	for _, c := range []struct{ config, contains string }{
 		{"plugins: [./plugin.mjs]\n", "plugins"},
-		{"rules: {path-segment-plural: error}\n", "path-segment-plural"},
-		{"rules: {component-name-unique: error}\n", "component-name-unique"},
 		{"rules: {custom/check: error}\n", "custom/check"},
 		{"extends: [myplugin/preset]\n", "myplugin/preset"},
 	} {
@@ -220,6 +224,7 @@ func TestParseErrorCompatibility(t *testing.T) {
 		{"openapi: 3.0", "Invalid OpenAPI version: should be a string but got \"number\""},
 		{"openapi: [\n", "deficient indentation in " + fmt.Sprintf("%q", abs) + " (2:1)"},
 		{"a: 1\na: 2\n", "duplicated mapping key in " + fmt.Sprintf("%q", abs) + " (2:1)"},
+		{"openapi: 3.1.0\ninfo:\n  title: X\n    title: Y\n", "bad indentation of a mapping entry in " + fmt.Sprintf("%q", abs) + " (4:10)"},
 		{"openapi: 3.1.0\ncomponents: {schemas: {A: {$ref: '#/components/schemas/A'}}}", "Self-referencing circular pointer"},
 	} {
 		writeTestFile(t, "spec.yaml", c.content)
@@ -238,5 +243,142 @@ func TestParseErrorCompatibility(t *testing.T) {
 	message := fmt.Sprintf("deficient indentation in %q (2:1)", badPath)
 	if err != nil || len(result.Errors) != 2 || result.Errors[0].Path != "" || result.Errors[0].Message != "Failed to parse: "+message || result.Errors[1].Path != "#/components/schemas/A" || result.Errors[1].Message != "Can't resolve $ref: "+message {
 		t.Fatalf("unexpected external parse result: %s %v", jsonString(result), err)
+	}
+}
+
+func TestAllPreset(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeTestFile(t, "redocly.yaml", "extends: [all]\n")
+	for _, version := range []string{"3.0.3", "3.1.0"} {
+		writeTestFile(t, "spec.yaml", `openapi: `+version+`
+info:
+  title: Spec
+  version: "1.0"
+  license: {name: MIT, url: "https://license.invalid"}
+  contact: {name: Owner}
+servers: [{url: "https://api.invalid"}]
+paths: {}
+security: []
+`)
+		result, err := Lint("spec.yaml", nil)
+		if err != nil || len(result.Errors) != 0 || len(result.Warnings) != 0 {
+			t.Fatalf("unexpected all-preset result for %s: %s %v", version, jsonString(result), err)
+		}
+	}
+}
+
+func TestNestedConfigMergePrecedence(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeTestFile(t, "spec.yaml", orderSpec)
+	writeTestFile(t, "a.yaml", "extends: [recommended]\nrules: {info-license: error}\n")
+	writeTestFile(t, "b.yaml", "extends: [a.yaml]\noas3_1Rules: {info-license: off}\n")
+	for _, c := range []struct{ config, expected string }{
+		{"extends: [b.yaml]\n", "error"},
+		{"extends: [a.yaml]\noas3_1Rules: {info-license: off}\n", "off"},
+		{"rules: {info-license: error}\noas3_1Rules: {info-license: off}\n", "off"},
+		{"extends: []\nrules: {info-license: error}\noas3_1Rules: {info-license: off}\n", "error"},
+	} {
+		writeTestFile(t, "redocly.yaml", c.config)
+		conf, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := conf.forDraft("3.1")["info-license"].Severity; got != c.expected {
+			t.Fatalf("config %q got %q, want %q", c.config, got, c.expected)
+		}
+	}
+}
+
+func TestRemoteConfigInheritance(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var mu sync.Mutex
+	var requests []string
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		if os.IsPermission(err) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+			t.Skipf("loopback listener blocked by sandbox: %v", err)
+		}
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests = append(requests, r.URL.Path)
+		mu.Unlock()
+		if r.Header.Get("X-Lint-Root") != "root-token" || r.Header.Get("X-Inherited") != "" {
+			http.Error(w, "unexpected resolver headers", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/yaml")
+		switch r.URL.Path {
+		case "/cfg/nested/child.yaml":
+			fmt.Fprint(w, "extends: [../base.yaml]\nrules: {info-license: error}\n")
+		case "/cfg/base.yaml":
+			fmt.Fprintf(w, `extends: [./missing.yaml]
+rules:
+  info-license: {severity: warn, message: "remote {{message}}"}
+  no-unresolved-refs: error
+resolve:
+  doNotResolveExamples: true
+  http:
+    headers:
+      - name: X-Inherited
+        matches: '%s/**'
+        value: inherited
+`, "http://"+r.Host)
+		case "/cfg/plugin.yaml":
+			fmt.Fprint(w, "plugins: [./plugin.mjs]\n")
+		case "/spec/schema.yaml":
+			fmt.Fprint(w, "type: string\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	server.Listener = listener
+	server.Start()
+	t.Cleanup(server.Close)
+	base := server.URL
+	t.Setenv("CONTRACTUAL_TEST_LINT_HEADER", "root-token")
+	writeTestFile(t, "redocly.yaml", fmt.Sprintf(`extends: [%s/cfg/nested/child.yaml, %s/cfg/nested/child.yaml]
+resolve:
+  http:
+    headers:
+      - name: X-Lint-Root
+        matches: '%s/**'
+        envVariable: CONTRACTUAL_TEST_LINT_HEADER
+`, base, base, base))
+	writeTestFile(t, "spec.yaml", fmt.Sprintf(`openapi: 3.1.0
+info: {title: Spec, version: "1"}
+paths: {}
+components:
+  schemas:
+    Local: {example: {$ref: "#/missing"}}
+    Remote: {$ref: "%s/spec/schema.yaml"}
+`, base))
+	result, err := Lint("spec.yaml", nil)
+	want := types.Array[types.LintIssue]{
+		{Path: "#/info", Rule: types.Some("info-license"), Message: "remote Info object should contain `license` field.", Severity: types.LintSeverityError},
+		{Path: "#/components/schemas/Local/example", Rule: types.Some("no-unresolved-refs"), Message: "Can't resolve $ref", Severity: types.LintSeverityError},
+	}
+	if err != nil || !reflect.DeepEqual(result.Errors, want) || len(result.Warnings) != 0 {
+		t.Fatalf("unexpected remote-config findings: %s %v", jsonString(result), err)
+	}
+	mu.Lock()
+	gotRequests := append([]string(nil), requests...)
+	mu.Unlock()
+	wantRequests := []string{"/cfg/nested/child.yaml", "/cfg/base.yaml", "/cfg/missing.yaml", "/spec/schema.yaml"}
+	if !reflect.DeepEqual(gotRequests, wantRequests) {
+		t.Fatalf("remote configuration fetched more than once or wrong order: %v", gotRequests)
+	}
+	writeTestFile(t, "redocly.yaml", fmt.Sprintf(`extends: [%s/cfg/plugin.yaml]
+resolve:
+  http:
+    headers:
+      - name: X-Lint-Root
+        matches: '%s/**'
+        value: root-token
+`, base, base))
+	result, err = Lint("spec.yaml", nil)
+	if err != nil || len(result.Errors) != 1 || result.Errors[0].Rule.Or("") != "parse-error" || !strings.Contains(result.Errors[0].Message, "plugins") {
+		t.Fatalf("expected remote plugin rejection: %s %v", jsonString(result), err)
 	}
 }

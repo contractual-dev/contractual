@@ -166,6 +166,7 @@ type engine struct {
 	visited             map[visitedNode]bool
 	composedRefs        map[visitedNode]bool
 	components          []*component
+	unique              uniqueComponents
 	componentByLocation map[location]*component
 	securityComponents  []*component
 	usedSchemes         map[string]bool
@@ -198,10 +199,17 @@ func (e *engine) enabled(rule string) bool {
 }
 
 func (e *engine) report(rule string, at location, message string) {
-	if !e.enabled(rule) {
+	e.reportSeverity(rule, at, message, "")
+}
+
+func (e *engine) reportSeverity(rule string, at location, message, override string) {
+	if !e.enabled(rule) || override == "off" {
 		return
 	}
 	r := e.rules[rule]
+	if override != "" {
+		r.Severity = override
+	}
 	if r.Message != "" {
 		message = strings.Replace(r.Message, "{{message}}", message, 1)
 	}
@@ -254,7 +262,7 @@ func (e *engine) walk(v *visit) {
 			if !seenComposed {
 				// Composed references own their sibling keywords in the
 				// authored document, including intermediate chain hops.
-				for _, hop := range target.chain {
+				for i, hop := range target.chain {
 					hopKey := visitedNode{hop.at, v.kind}
 					if e.composedRefs[hopKey] {
 						continue
@@ -264,6 +272,9 @@ func (e *engine) walk(v *visit) {
 					sibling.value, sibling.at, sibling.raw = hop.value, hop.at, hop.at
 					e.walkSiblings(&sibling, target.value)
 					e.refSiblings(v.kind, hop.value, hop.at)
+					nestedTarget := target
+					nestedTarget.chain = target.chain[i+1:]
+					e.uniqueReference(v.kind, hop.at, nestedTarget)
 					if v.kind == "Schema" {
 						e.requiredSchema(hop.value, hop.at, nil)
 					}
@@ -271,6 +282,7 @@ func (e *engine) walk(v *visit) {
 				if composed {
 					e.walkSiblings(v, target.value)
 				}
+				e.uniqueReference(v.kind, v.raw, target)
 			}
 		} else if !seenComposed {
 			e.referenceFailure(v.raw, err)
@@ -325,9 +337,6 @@ func (e *engine) walkResolved(v *visit) {
 	}
 	if valid {
 		e.enter(v, alreadyVisited)
-		if alreadyVisited {
-			e.registerComponent(v)
-		}
 	}
 	descriptor := nodeTypes[e.draft][v.kind]
 	if descriptor != nil {
@@ -377,6 +386,7 @@ func (e *engine) walkChild(parent *visit, key string, value any, field *fieldTyp
 		} else {
 			e.markUsed("Schema", target.at)
 			e.walk(&visit{value: target.value, kind: "Schema", key: key, at: target.at, raw: at, parent: parent})
+			e.uniqueReference("Schema", at, target)
 		}
 	} else if _, ok := obj(value).Get("$ref").(string); ok && (field.Resolvable == nil || *field.Resolvable) {
 		e.walk(&visit{value: value, kind: "scalar", key: key, at: at, raw: at, parent: parent})
@@ -416,7 +426,7 @@ func (e *engine) referenceFailure(at location, err error) {
 			e.report("no-unresolved-refs", at, message)
 			return
 		case bundle.ParseDocument:
-			parsed := parseMessage(referenceErr.Source, referenceErr.Err)
+			parsed := referenceErr.Err.Error()
 			e.report("no-unresolved-refs", location{source: referenceErr.Source}, "Failed to parse: "+parsed)
 			e.report("no-unresolved-refs", at, message+": "+parsed)
 			return

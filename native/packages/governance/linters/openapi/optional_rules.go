@@ -67,7 +67,7 @@ func (e *engine) optionalPathRules(v *visit) {
 	}
 }
 
-func (e *engine) optionalOperationTags(v *visit) {
+func (e *engine) operationTagDefined(v *visit) {
 	o := obj(v.value)
 	if !truth(o.Get("tags")) {
 		e.report("operation-tag-defined", v.at, "Operation tags should be defined")
@@ -79,7 +79,10 @@ func (e *engine) optionalOperationTags(v *visit) {
 			}
 		}
 	}
-	if len(list(o.Get("tags"))) > 1 {
+}
+
+func (e *engine) operationSingularTag(v *visit) {
+	if len(list(obj(v.value).Get("tags"))) > 1 {
 		e.report("operation-singular-tag", v.at.child("tags"), "Operation `tags` object should have only one tag.")
 	}
 }

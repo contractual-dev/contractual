@@ -15,6 +15,7 @@ func (e *engine) enter(v *visit, seen bool) {
 	if v.kind == "Parameter" && v.ancestor("ParameterList") != nil {
 		e.parameter(v)
 	}
+	e.registerComponent(v)
 	if seen {
 		return
 	}
@@ -23,11 +24,11 @@ func (e *engine) enter(v *visit, seen bool) {
 	case "Root":
 		e.rootEnter(v)
 	case "Info":
-		if !truth(o.Get("license")) {
-			e.report("info-license", v.at, "Info object should contain `license` field.")
-		}
 		if !truth(o.Get("contact")) {
 			e.report("info-contact", v.at.child("contact"), "Info object should contain `contact` field.")
+		}
+		if !truth(o.Get("license")) {
+			e.report("info-license", v.at, "Info object should contain `license` field.")
 		}
 	case "Paths":
 		e.paths(v)
@@ -74,7 +75,6 @@ func (e *engine) enter(v *visit, seen bool) {
 	case "AllOf", "AnyOf", "OneOf":
 		e.composition(v)
 	}
-	e.registerComponent(v)
 }
 
 func (e *engine) leave(v *visit, seen bool) {
@@ -99,6 +99,8 @@ func (e *engine) leave(v *visit, seen bool) {
 				}
 			}
 		}
+	case "PathItem":
+		e.pluralPaths(v)
 	case "Operation":
 		e.pathParameters(v)
 	case "Parameter":
@@ -211,6 +213,7 @@ func (e *engine) rootLeave() {
 			}
 		}
 	}
+	e.reportUniqueComponents()
 }
 
 func (e *engine) securityRequirement(v *visit) {
@@ -235,6 +238,7 @@ var componentKinds = map[string]string{
 var componentName = regexp.MustCompile("^[a-zA-Z0-9._-]+$")
 
 func (e *engine) registerComponent(v *visit) {
+	e.uniqueNamedComponent(v)
 	if v.parent == nil {
 		return
 	}
