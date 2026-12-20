@@ -62,8 +62,15 @@ func (r Runtime) Lint(options LintOptions) int {
 		spinner = out.StartSpinner("Linting contracts...")
 	}
 
+	var statuses []core.LintStatus
 	var progress func(types.ResolvedContract, core.LintStatus)
-	if spinner != nil {
+	if options.Format == "json" {
+		progress = func(_ types.ResolvedContract, status core.LintStatus) {
+			if status != core.LintDisabled {
+				statuses = append(statuses, status)
+			}
+		}
+	} else if spinner != nil {
 		progress = func(contract types.ResolvedContract, status core.LintStatus) {
 			spinner.SetText("Linting " + contract.Name + "...")
 			switch status {
@@ -87,7 +94,7 @@ func (r Runtime) Lint(options LintOptions) int {
 		spinner.Stop()
 	}
 	if options.Format == "json" {
-		encoded, err := presentation.JSON(output, true)
+		encoded, err := formatLintJSON(output, statuses)
 		if err != nil {
 			return r.lintError(options.Format, err.Error())
 		}
@@ -100,6 +107,46 @@ func (r Runtime) Lint(options LintOptions) int {
 		return 1
 	}
 	return 0
+}
+
+// The unavailable-linter diagnostic was constructed in a different field
+// order from execution errors and diagnostics returned by real linters.
+// Preserve that order in the CLI JSON without changing the shared issue type.
+type unavailableLintIssue struct {
+	Path     string             `json:"path"`
+	Severity types.LintSeverity `json:"severity"`
+	Message  string             `json:"message"`
+}
+
+type unavailableLintResult struct {
+	Contract string                            `json:"contract"`
+	SpecPath string                            `json:"specPath"`
+	Errors   types.Array[unavailableLintIssue] `json:"errors"`
+	Warnings types.Array[types.LintIssue]      `json:"warnings"`
+}
+
+func formatLintJSON(output lintCommandResult, statuses []core.LintStatus) (string, error) {
+	results := make(types.Array[any], 0, len(output.Results))
+	for i, result := range output.Results {
+		if statuses[i] != core.LintUnavailable {
+			results = append(results, result)
+			continue
+		}
+		issue := result.Errors[0]
+		results = append(results, unavailableLintResult{
+			Contract: result.Contract,
+			SpecPath: result.SpecPath,
+			Errors: types.Array[unavailableLintIssue]{
+				{Path: issue.Path, Severity: issue.Severity, Message: issue.Message},
+			},
+			Warnings: result.Warnings,
+		})
+	}
+	return presentation.JSON(struct {
+		Results  types.Array[any] `json:"results"`
+		Errors   int              `json:"errors"`
+		Warnings int              `json:"warnings"`
+	}{Results: results, Errors: output.Errors, Warnings: output.Warnings}, true)
 }
 
 func (r Runtime) lintError(format, message string) int {
