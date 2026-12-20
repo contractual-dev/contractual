@@ -4,6 +4,7 @@ package core
 
 import (
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -109,6 +110,7 @@ func ArraysEqual[T any](a, b []T) bool {
 	return true
 }
 
+// StrictEqual compares values as JavaScript strict equality does for JSON data.
 func StrictEqual(a, b any) bool {
 	if x, ok := AsNumber(a); ok {
 		y, ok := AsNumber(b)
@@ -129,7 +131,22 @@ func StrictEqual(a, b any) bool {
 		y, ok := b.(*Object)
 		return ok && a == y
 	default:
-		return false
+		left, right := reflect.ValueOf(a), reflect.ValueOf(b)
+		if !left.IsValid() || !right.IsValid() || left.Kind() != right.Kind() {
+			return false
+		}
+		// Direct callers may provide ordinary maps and slices. Ordered Object
+		// pointers are preferred because slices have no independent identity
+		// when they have no backing storage.
+		switch left.Kind() {
+		case reflect.Map:
+			return !left.IsNil() && !right.IsNil() && left.Pointer() == right.Pointer()
+		case reflect.Slice:
+			return left.Cap() > 0 && right.Cap() > 0 && left.Type() == right.Type() &&
+				left.Len() == right.Len() && left.Pointer() == right.Pointer()
+		default:
+			return false
+		}
 	}
 }
 
@@ -184,6 +201,7 @@ func JoinPath(basePath string, segments ...string) string {
 	return basePath + "/" + strings.Join(escaped, "/")
 }
 
+// AsOptional converts an authored value to its shared DTO, retaining omission.
 func AsOptional(value any) types.Optional[any] {
 	if value == Undefined {
 		return types.Optional[any]{}
@@ -199,6 +217,7 @@ func OptionalValue(value types.Optional[any]) any {
 	return value.Or(nil)
 }
 
+// Truthy applies JavaScript boolean coercion to JSON values.
 func Truthy(value any) bool {
 	if n, ok := AsNumber(value); ok {
 		return n != 0 && !math.IsNaN(n)
@@ -215,6 +234,7 @@ func Truthy(value any) bool {
 	}
 }
 
+// JSString applies JavaScript string coercion to JSON values.
 func JSString(value any) string {
 	if n, ok := AsNumber(value); ok {
 		switch {

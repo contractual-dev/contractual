@@ -80,7 +80,8 @@ func (o *Object) Has(key string) bool {
 func (o *Object) Delete(key string) {
 	if o.Has(key) {
 		delete(o.values, key)
-		o.keys = slices.Delete(o.keys, slices.Index(o.keys, key), slices.Index(o.keys, key)+1)
+		index := slices.Index(o.keys, key)
+		o.keys = slices.Delete(o.keys, index, index+1)
 	}
 }
 
@@ -285,7 +286,7 @@ func decodeValue(decoder *json.Decoder) (any, error) {
 			_, err := decoder.Token()
 			return obj, err
 		case '[':
-			items := []any{}
+			items := make([]any, 0, 1)
 			for decoder.More() {
 				value, err := decodeValue(decoder)
 				if err != nil {
@@ -354,7 +355,7 @@ func (o *Object) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// stringifyJSON preserves the object enumeration order used by JSON.stringify.
+// StringifyJSON preserves the object enumeration order used by JSON.stringify.
 func StringifyJSON(value any) ([]byte, error) {
 	if number, ok := AsNumber(value); ok {
 		if math.IsInf(number, 0) || math.IsNaN(number) {
@@ -387,16 +388,16 @@ func StringifyJSON(value any) ([]byte, error) {
 		buf.WriteByte(']')
 		return buf.Bytes(), nil
 	}
+	// Go escapes U+2028 and U+2029 even with EscapeHTML disabled. Quote
+	// strings directly to retain the JavaScript JSON.stringify spelling.
+	if str, ok := value.(string); ok {
+		return quoteJSONString(str), nil
+	}
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(value); err != nil {
 		return nil, err
-	}
-	// Go escapes U+2028 and U+2029 even with EscapeHTML disabled. Decode
-	// quoted strings directly to retain the JavaScript JSON.stringify spelling.
-	if str, ok := value.(string); ok {
-		return quoteJSONString(str), nil
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
