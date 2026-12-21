@@ -35,7 +35,7 @@
     "@redocly/openapi-core": "^2.72.1"
   },
   "devDependencies": {
-    "rimraf": "^6.1.3",
+    "rimraf": "^6.1.5",
     "vitest": "^4.1.12"
   },
   "publishConfig": {

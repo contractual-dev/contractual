@@ -46,7 +46,7 @@
     "@contractual/types": "workspace:*"
   },
   "devDependencies": {
-    "rimraf": "^6.1.3"
+    "rimraf": "^6.1.5"
   },
   "publishConfig": {
     "access": "public",
