@@ -8,6 +8,11 @@ on:
       tag:
         required: true
         type: string
+    outputs:
+      artifact:
+        value: ${{ jobs.download.outputs.artifact }}
+      version:
+        value: ${{ jobs.identity.outputs.version }}
   workflow_dispatch:
     inputs:
       commit:
@@ -43,6 +48,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e \
             --arg tag "$TAG" --argjson prerelease "$PRERELEASE" \
