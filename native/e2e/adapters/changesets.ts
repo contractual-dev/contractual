@@ -1,4 +1,4 @@
-import type { ContractType } from '../../../packages/types/config.js';
+import type { ContractType } from './types.js';
 import { callNative } from './transport.js';
 
 export function updateSpecVersion(

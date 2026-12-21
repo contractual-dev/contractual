@@ -5,12 +5,12 @@ import {
   accessSync,
   constants,
   chmodSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmdirSync,
   unlinkSync,
   writeFileSync,
@@ -18,9 +18,10 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
+const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const outputRoot = path.join(root, 'native/e2e/dist');
 const launcherPath = path.join(root, 'packages/cli/dist/commands.js');
+const binLauncherPath = path.join(root, 'packages/cli/bin/cli.js');
 const frozenManifest = path.join(root, 'native/e2e/frozen.sha256');
 const expectedInventory = {
   unit: {
@@ -127,8 +128,7 @@ function verifyInventory(file, lane) {
   );
 }
 
-function candidate(name, packagePath) {
-  const supplied = process.env[name];
+function candidate(name, packagePath, supplied) {
   if (!supplied || !path.isAbsolute(supplied)) {
     throw new Error(`${name} must be the absolute path to a built candidate Go executable`);
   }
@@ -151,8 +151,39 @@ function candidate(name, packagePath) {
   return { executable, sha256: sha256(executable), buildInfo };
 }
 
+function nativeCandidates(output) {
+  const cli = process.env.CONTRACTUAL_NATIVE_CLI;
+  const bridge = process.env.CONTRACTUAL_NATIVE_TEST_BRIDGE;
+  if ((cli === undefined) !== (bridge === undefined)) {
+    throw new Error(
+      'Supply both CONTRACTUAL_NATIVE_CLI and CONTRACTUAL_NATIVE_TEST_BRIDGE, or neither'
+    );
+  }
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  const targets = [
+    ['CONTRACTUAL_NATIVE_CLI', 'cmd/contractual', cli, 'contractual'],
+    ['CONTRACTUAL_NATIVE_TEST_BRIDGE', 'native/e2e/bridge', bridge, 'testbridge'],
+  ];
+  return targets.map(([name, packagePath, supplied, binary]) => {
+    let executable = supplied;
+    if (executable === undefined) {
+      executable = path.join(output, binary + suffix);
+      execFileSync(
+        'go',
+        ['build', '-mod=readonly', '-trimpath', '-o', executable, `./${packagePath}`],
+        {
+          cwd: root,
+          env: { ...process.env, CGO_ENABLED: '0' },
+          stdio: 'inherit',
+        }
+      );
+    }
+    return candidate(name, `github.com/contractual-dev/contractual/${packagePath}`, executable);
+  });
+}
+
 function launcherSource(executable, trace) {
-  // This file is generated at the ignored dist target imported by the original node bin/cli.js.
+  // The generated bin/cli.js imports this test-only dist launcher.
   return `import { appendFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 const executable = ${JSON.stringify(executable)};
@@ -185,40 +216,101 @@ function statIfPresent(file) {
   }
 }
 
-function installLauncher(executable, trace) {
-  // Refuse to change this path if it ever becomes a tracked file.
-  execFileSync('git', ['check-ignore', '-q', '--', path.relative(root, launcherPath)], {
-    cwd: root,
-  });
-  const dir = path.dirname(launcherPath);
-  const previousDir = statIfPresent(dir);
-  if (previousDir && !previousDir.isDirectory())
-    throw new Error(`Invalid CLI dist directory: ${dir}`);
-  const previous = statIfPresent(launcherPath);
-  if (previous && !previous.isFile())
-    throw new Error(`Invalid prior CLI launcher: ${launcherPath}`);
-  const previousBytes = previous ? readFileSync(launcherPath) : undefined;
-  mkdirSync(dir, { recursive: true });
-  const source = launcherSource(executable, trace);
-  writeFileSync(launcherPath, source);
-  const digest = sha256(launcherPath);
+function ensureDirectory(dir, createdDirectories) {
+  if (dir === root) return;
+  ensureDirectory(path.dirname(dir), createdDirectories);
+  const previous = statIfPresent(dir);
+  if (previous) {
+    if (!previous.isDirectory()) throw new Error(`Invalid CLI launcher directory: ${dir}`);
+    return;
+  }
+  mkdirSync(dir);
+  createdDirectories.push(dir);
+}
+
+function writeLauncher(file, bytes, mode) {
+  // Stage new content on the same filesystem so a failed write cannot truncate
+  // the original file or leave a partially generated launcher.
+  const dir = mkdtempSync(path.join(path.dirname(file), '.native-launcher-'));
+  const staged = path.join(dir, 'launcher.js');
+  try {
+    writeFileSync(staged, bytes, { flag: 'wx', mode });
+    chmodSync(staged, mode);
+    renameSync(staged, file);
+  } finally {
+    if (statIfPresent(staged)) unlinkSync(staged);
+    rmdirSync(dir);
+  }
+}
+
+function installLauncherFile(file, source, createdDirectories) {
+  ensureDirectory(path.dirname(file), createdDirectories);
+  const previous = statIfPresent(file);
+  if (previous && !previous.isFile()) throw new Error(`Invalid prior CLI launcher: ${file}`);
+  const mode = previous ? previous.mode & 0o7777 : 0o600;
+  const previousBytes = previous ? readFileSync(file) : undefined;
+  const digest = createHash('sha256').update(source).digest('hex');
+  writeLauncher(file, source, mode);
   return {
     digest,
     restore() {
-      if (!existsSync(launcherPath) || sha256(launcherPath) !== digest) {
+      if (!statIfPresent(file)?.isFile() || sha256(file) !== digest) {
         throw new Error(
-          'CLI dist changed during native testing. Run legacy build and native tests sequentially or in separate checkouts.'
+          `CLI launcher changed during native testing: ${file}. Run native tests in an isolated checkout.`
         );
       }
       if (previousBytes !== undefined) {
-        writeFileSync(launcherPath, previousBytes);
-        chmodSync(launcherPath, previous.mode);
+        writeLauncher(file, previousBytes, mode);
       } else {
-        unlinkSync(launcherPath);
-        if (!previousDir) rmdirSync(dir);
+        unlinkSync(file);
       }
     },
   };
+}
+
+function installLauncher(executable, trace) {
+  // Refuse to touch either path if it ever becomes a tracked file.
+  for (const file of [launcherPath, binLauncherPath]) {
+    execFileSync('git', ['check-ignore', '-q', '--', path.relative(root, file)], { cwd: root });
+  }
+  const createdDirectories = [];
+  const launchers = [];
+  function restore() {
+    const failures = [];
+    for (const launcher of launchers.slice().reverse()) {
+      try {
+        launcher.restore();
+      } catch (error) {
+        failures.push(error.message);
+      }
+    }
+    for (const dir of createdDirectories.slice().reverse()) {
+      try {
+        rmdirSync(dir); // Remove only directories we created, and only if empty.
+      } catch (error) {
+        failures.push(error.message);
+      }
+    }
+    if (failures.length) throw new Error(failures.join('\n'));
+  }
+  try {
+    const commands = installLauncherFile(
+      launcherPath,
+      launcherSource(executable, trace),
+      createdDirectories
+    );
+    launchers.push(commands);
+    const bin = installLauncherFile(
+      binLauncherPath,
+      "#!/usr/bin/env node\nimport '../dist/commands.js';\n",
+      createdDirectories
+    );
+    launchers.push(bin);
+    return { digest: commands.digest, binDigest: bin.digest, restore };
+  } catch (error) {
+    restore();
+    throw error;
+  }
 }
 
 function readTrace(file) {
@@ -295,19 +387,12 @@ async function main() {
     throw new Error('Usage: node native/e2e/run.mjs [unit|e2e|all]');
   }
   verifyFrozenInputs();
-  const cli = candidate(
-    'CONTRACTUAL_NATIVE_CLI',
-    'github.com/contractual-dev/contractual/cmd/contractual'
-  );
-  const bridge = candidate(
-    'CONTRACTUAL_NATIVE_TEST_BRIDGE',
-    'github.com/contractual-dev/contractual/native/e2e/bridge'
-  );
   mkdirSync(outputRoot, { recursive: true });
   const lock = path.join(outputRoot, 'harness.lock');
   mkdirSync(lock);
   try {
     const output = mkdtempSync(path.join(outputRoot, 'run-'));
+    const [cli, bridge] = nativeCandidates(output);
     const trace = path.join(output, 'trace.jsonl');
     writeFileSync(trace, '', { flag: 'wx' });
     const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
@@ -336,6 +421,7 @@ async function main() {
         const status = await runVitest(current, {
           ...env,
           CONTRACTUAL_NATIVE_LAUNCHER_SHA256: launcher?.digest ?? '',
+          CONTRACTUAL_NATIVE_BIN_LAUNCHER_SHA256: launcher?.binDigest ?? '',
           CONTRACTUAL_NATIVE_TEST_REPORT: report,
           JUNIT_OUTPUT_DIR: output,
           JUNIT_OUTPUT_NAME: `${current}-junit`,

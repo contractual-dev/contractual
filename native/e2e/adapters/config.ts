@@ -1,4 +1,4 @@
-import type { ContractualConfig, ResolvedContract } from '../../../packages/types/config.js';
+import type { ContractualConfig, ResolvedContract } from './types.js';
 import { NativeEngineError, callNative } from './transport.js';
 
 export class ConfigError extends Error {

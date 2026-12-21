@@ -11,9 +11,8 @@ Linting • Breaking change detection • Versioning • Release automation
 </p>
 
 <div align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license" /></a>
-  <a href="https://github.com/codotech/contractual/blob/next/CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome" /></a>
-  <a href="https://npmjs.org/package/@contractual/cli"><img src="https://img.shields.io/npm/dm/@contractual/cli.svg?label=%40contractual%2Fcli" alt="npm downloads" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="license" /></a>
+  <a href="https://github.com/contractual-dev/contractual/blob/next/CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome" /></a>
 </div>
 
 <h3 align="center">
@@ -78,18 +77,17 @@ Updated CHANGELOG.md
 
 ## Installation
 
-Beta releases are currently available under the npm `beta` tag. There is no stable release yet. Built-in linting and diffing support OpenAPI and JSON Schema; AsyncAPI and ODCS require custom engines. AI, fixed versioning, and generation hooks are planned. See [release scope](RELEASING.md) and [contributing](CONTRIBUTING.md).
+Contractual is a standalone Go executable. Native release archives for Linux, macOS, and Windows are distributed through [GitHub Releases](https://github.com/contractual-dev/contractual/releases). Select a release containing native archives, verify its checksum, and put the extracted executable on your PATH. See the [native installation guide](native/version/README.md).
 
-```bash
-npm install -g @contractual/cli@beta
+To build from this checkout using Go:
+
+```sh
+go build -o dist/ ./cmd/contractual
 ```
 
-Or with other package managers:
+Go developers can install a published native version with `go install github.com/contractual-dev/contractual/cmd/contractual@<version>`, replacing `<version>` with its signed root tag. The public Go library packages share the same module version.
 
-```bash
-pnpm add -g @contractual/cli@beta
-yarn global add @contractual/cli@beta
-```
+Built-in linting and diffing support OpenAPI 3.0/3.1 and JSON Schema. AsyncAPI and ODCS require custom engines. See [release scope](RELEASING.md) and [contributing](CONTRIBUTING.md).
 
 ## Getting Started
 
@@ -104,8 +102,8 @@ yarn global add @contractual/cli@beta
 ## Community
 
 - [Documentation](https://contractual.dev)
-- [GitHub Issues](https://github.com/codotech/contractual/issues)
+- [GitHub Issues](https://github.com/contractual-dev/contractual/issues)
 
 ## License
 
-[MIT](LICENSE)
+[Apache 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and third-party license notices.

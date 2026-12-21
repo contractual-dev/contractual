@@ -1,8 +1,4 @@
-import type {
-  CompareOptions,
-  CompareResult,
-  StrandsCompatibility,
-} from '../../../packages/differs.json-schema/src/types.js';
+import type { CompareOptions, CompareResult, StrandsCompatibility } from './types.js';
 import { callNative } from './transport.js';
 
 export function compareSchemas(

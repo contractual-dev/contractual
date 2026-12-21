@@ -1,4 +1,4 @@
-import type { LintOptions, LintResult } from '../../../packages/types/governance.js';
+import type { LintOptions, LintResult } from './types.js';
 import { callNative } from './transport.js';
 
 export async function lintJsonSchema(specPath: string, options?: LintOptions): Promise<LintResult> {

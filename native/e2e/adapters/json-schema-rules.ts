@@ -1,4 +1,4 @@
-import type { LintIssue, LintSeverity } from '../../../packages/types/governance.js';
+import type { LintIssue, LintSeverity } from './types.js';
 import { callNative } from './transport.js';
 
 interface RuleMetadata {

@@ -71,10 +71,13 @@ lookup, missing pointer vs missing document, YAML Core parsing, inherited config
 explicit plugin rejection, shared malformed YAML diagnostics, HTTP transport with circular refs and headers, and actual controlled HTTP/HTTPS config servers (nested relative refs, redirects, root headers, cache, cycles, timeout, repeated layers and error semantics).
 
 Regenerate the oracle only when intentionally updating the compatibility
-baseline, after installing the existing locked TS workspace dependencies:
+baseline, using an isolated checkout of the historical TypeScript implementation
+at `9690dd2` with its frozen dependencies installed:
 
 ```sh
-node native/packages/openapi/bundle/testdata/generate-oracle.mjs
+git worktree add --detach /tmp/contractual-legacy-oracle 9690dd2a5dd8680e692f1999afa134aae40756de
+pnpm --dir /tmp/contractual-legacy-oracle install --frozen-lockfile
+node native/packages/openapi/bundle/testdata/generate-oracle.mjs /tmp/contractual-legacy-oracle
 ```
 
 The generator records ordered JSON SHA-256 and raw bundle problems from the

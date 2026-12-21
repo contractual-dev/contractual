@@ -1,4 +1,4 @@
-import type { ChangeSeverity, DiffResult, RawChange } from '../../../packages/types/governance.js';
+import type { ChangeSeverity, DiffResult, RawChange } from './types.js';
 import { callNative } from './transport.js';
 
 interface AssembleOptions {

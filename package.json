@@ -1,18 +1,18 @@
 {
-  "name": "contractual-monorepo",
+  "name": "contractual-test-harness",
   "private": true,
   "version": "0.0.0",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/codotech/contractual.git"
+    "url": "https://github.com/contractual-dev/contractual.git"
   },
   "engines": {
-    "node": "^22.22.2 || ^24.15.0 || ^26.0.0"
+    "node": "^24.15.0"
   },
   "bugs": {
-    "url": "https://github.com/codotech/contractual.git"
+    "url": "https://github.com/contractual-dev/contractual/issues"
   },
   "homepage": "https://contractual.dev",
   "contributors": [
@@ -22,72 +22,25 @@
     }
   ],
   "scripts": {
-    "build": "pnpm lerna run build --stream",
-    "build:watch": "pnpm -r run build:watch",
-    "test": "vitest run",
-    "test:e2e": "vitest run --config vitest.config.e2e.ts",
-    "test:e2e:watch": "vitest --config vitest.config.e2e.ts",
-    "lint": "pnpm lerna run lint --parallel",
-    "prepare": "husky",
-    "version:preview": "lerna changed --json | jq -r '.[] | \"\\(.name) → v\\(.version)\"'",
-    "e2e:verdaccio:up": "docker compose -f local-e2e.docker-compose.yaml up -d",
-    "e2e:verdaccio:down": "docker compose -f local-e2e.docker-compose.yaml down -v"
+    "build": "go build -mod=readonly -trimpath -o dist/ ./cmd/contractual",
+    "lint": "go vet ./... && tsc --noEmit",
+    "test": "go test ./... && node native/e2e/run.mjs unit",
+    "test:e2e": "node native/e2e/run.mjs e2e"
   },
   "devDependencies": {
-    "@types/node": "^22.20.4",
-    "@typescript-eslint/eslint-plugin": "^8.72.1",
-    "@typescript-eslint/parser": "^8.72.1",
-    "@vitest/coverage-v8": "^4.1.12",
-    "eslint": "^10.14.0",
-    "eslint-config-prettier": "^9.1.2",
-    "eslint-import-resolver-typescript": "^4.4.5",
-    "eslint-plugin-import-x": "^4.17.1",
-    "eslint-plugin-prettier": "^5.5.6",
-    "globals": "^17.13.0",
-    "husky": "^8.0.3",
-    "json-schema-typed": "^8.0.2",
-    "lerna": "^10.1.1",
-    "lint-staged": "^14.0.1",
-    "prettier": "^3.9.9",
-    "rimraf": "^6.1.3",
-    "typescript": "~5.7.3",
-    "vite": "^7.3.8",
-    "vitest": "^4.1.12",
-    "yaml": "^2.8.3"
-  },
-  "lint-staged": {
-    "*.ts": [
-      "eslint --ext .ts --fix"
-    ]
+    "@types/node": "22.20.4",
+    "typescript": "5.7.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12",
+    "yaml": "2.9.1"
   },
   "packageManager": "pnpm@9.15.4",
   "pnpm": {
     "overrides": {
-      "micromatch@<4.0.8": "4.0.8",
       "yaml@>=2.0.0 <2.8.3": "^2.8.3",
       "vite@>=7.0.0 <7.3.8": "^7.3.8",
-      "semver@>=6.0.0 <6.3.2": "6.3.2",
-      "semver@>=7.0.0 <7.8.6": "7.8.6",
       "esbuild@>=0.27.3 <0.28.1": "0.28.1",
-      "tar@<8.1.5": "8.1.5",
-      "brace-expansion@>=5.0.0 <5.0.12": "5.0.12",
-      "js-yaml@>=4.0.0 <4.3.2": "4.3.2",
-      "axios@>=1.0.0 <1.20.0": "1.20.0",
-      "pacote@>=21.0.0 <21.5.1": "21.5.1",
-      "smol-toml@<1.9.0": "1.9.0",
-      "source-map-js@>=1.0.0 <1.2.2": "1.2.2",
-      "postcss-selector-parser@<7.1.6": "7.1.6",
-      "handlebars@>=4.0.0 <4.7.10": "4.7.10",
-      "follow-redirects@<1.16.1": "1.16.2",
-      "http-cache-semantics@>=4.0.0 <4.3.0": "4.3.0",
-      "ip-address@>=10.0.0 <10.7.4": "10.7.4",
-      "undici@>=6.0.0 <6.29.1": "6.29.1",
-      "fast-uri@>=3.0.0 <3.1.9": "3.1.9",
-      "minimatch@>=9.0.0 <11.0.8": "11.0.12",
-      "glob@>=9.0.0 <14.0.6": "14.0.6",
-      "cross-spawn@<7.1.1": "7.1.2",
-      "undici@>=7.0.0 <7.30.1": "7.30.1",
-      "conventional-commits-parser@>=7.0.0 <7.1.3": "7.1.3"
+      "source-map-js@>=1.0.0 <1.2.2": "1.2.2"
     }
   }
 }

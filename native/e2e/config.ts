@@ -1,4 +1,4 @@
-import { accessSync, constants, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import type { Plugin } from 'vite';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const packagesRoot = path.join(root, 'packages');
 const cliLauncher = path.join(packagesRoot, 'cli/dist/commands.js');
+const binLauncher = path.join(packagesRoot, 'cli/bin/cli.js');
 
 function adapter(name: string): string {
   return fileURLToPath(new URL(`./adapters/${name}.ts`, import.meta.url));
@@ -60,6 +61,17 @@ function requiredExecutable(name: string): string {
   return realpathSync(value);
 }
 
+function verifyLauncher(file: string, variable: string) {
+  const expected = process.env[variable];
+  if (
+    !expected ||
+    !lstatSync(file).isFile() ||
+    createHash('sha256').update(readFileSync(file)).digest('hex') !== expected
+  ) {
+    throw new Error(`Native CLI launcher ${file} is missing or outdated. Run native/e2e/run.mjs`);
+  }
+}
+
 export function nativeConfig(lane: 'unit' | 'e2e') {
   const bridge = requiredExecutable('CONTRACTUAL_NATIVE_TEST_BRIDGE');
   const trace = process.env.CONTRACTUAL_NATIVE_TEST_TRACE;
@@ -72,11 +84,8 @@ export function nativeConfig(lane: 'unit' | 'e2e') {
   }
   if (lane === 'e2e') {
     requiredExecutable('CONTRACTUAL_NATIVE_CLI');
-    const expected = process.env.CONTRACTUAL_NATIVE_LAUNCHER_SHA256;
-    const actual = createHash('sha256').update(readFileSync(cliLauncher)).digest('hex');
-    if (!expected || actual !== expected) {
-      throw new Error('Native CLI launcher is missing or outdated. Run native/e2e/run.mjs');
-    }
+    verifyLauncher(cliLauncher, 'CONTRACTUAL_NATIVE_LAUNCHER_SHA256');
+    verifyLauncher(binLauncher, 'CONTRACTUAL_NATIVE_BIN_LAUNCHER_SHA256');
   }
   return defineConfig({
     root,

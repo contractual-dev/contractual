@@ -1,4 +1,4 @@
-import type { DiffResult, RawChange } from '../../../packages/types/governance.js';
+import type { DiffResult, RawChange } from './types.js';
 import { callNative } from './transport.js';
 
 export function diffOpenApiObjects(

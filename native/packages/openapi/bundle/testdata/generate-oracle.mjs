@@ -4,11 +4,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 
 const testdata = path.dirname(fileURLToPath(import.meta.url));
 const packageDir = path.dirname(testdata);
 const repository = path.resolve(packageDir, '../../../../');
-const requireGovernance = createRequire(path.join(repository, 'packages/governance/package.json'));
+const baseline = process.argv[2] && path.resolve(process.argv[2]);
+if (!baseline) throw new Error('Pass the installed legacy baseline checkout directory');
+const baselineCommit = execFileSync('git', ['-C', baseline, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+if (baselineCommit !== '9690dd2a5dd8680e692f1999afa134aae40756de') {
+  throw new Error('Oracle regeneration requires the frozen 9690dd2 baseline checkout');
+}
+const requireGovernance = createRequire(path.join(baseline, 'packages/governance/package.json'));
 const redocly = await import(requireGovernance.resolve('@redocly/openapi-core'));
 const fixtures = path.join(repository, 'tests/fixtures/openapi');
 const cases = Object.fromEntries(fs.readdirSync(fixtures).map(name => [`fixtures/${name}`, path.join(fixtures, name)]));
