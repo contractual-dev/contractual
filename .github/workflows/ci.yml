@@ -94,10 +94,152 @@ jobs:
       artifact: ${{ needs.native-package.outputs.artifact }}
       version: ${{ needs.native-package.outputs.version }}
       commit: ${{ needs.native-package.outputs.commit }}
+  native-homebrew:
+    name: Homebrew snapshot (${{ matrix.os }} ${{ matrix.arch }})
+    needs: native-package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            os: darwin
+            arch: amd64
+          - runner: macos-15
+            os: darwin
+            arch: arm64
+          - runner: ubuntu-24.04
+            os: linux
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            os: linux
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      GOTOOLCHAIN: go1.26.12
+      SNAPSHOT_VERSION: ${{ needs.native-package.outputs.version }}
+      APPROVED_COMMIT: ${{ needs.native-package.outputs.commit }}
+      TARGET_OS: ${{ matrix.os }}
+      TARGET_ARCH: ${{ matrix.arch }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_AUTOREMOVE: '1'
+      HOMEBREW_DEVELOPER: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.native-package.outputs.artifact }}
+          path: ${{ runner.temp }}/homebrew-snapshot
+      - name: Render a local tap from the actual packaged snapshot checksums
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
+          test "$(go env GOVERSION)" = go1.26.12
+          test "$(go env GOOS)" = "$TARGET_OS"
+          test "$(go env GOARCH)" = "$TARGET_ARCH"
+          archive_dir="$RUNNER_TEMP/homebrew-snapshot"
+          (cd "$archive_dir" && shasum -a 256 -c checksums.txt)
+          fixture_version=${SNAPSHOT_VERSION%%-SNAPSHOT-*}
+          test "$fixture_version" != "$SNAPSHOT_VERSION"
+          prefix="contractual_${SNAPSHOT_VERSION}_"
+          fixture_checksums="$RUNNER_TEMP/homebrew-fixture-checksums.txt"
+          while read -r digest name; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$name" == "$prefix"* ]]
+            printf '%s  contractual_%s_%s\n' "$digest" "$fixture_version" "${name#"$prefix"}"
+          done < "$archive_dir/checksums.txt" > "$fixture_checksums"
+          rendered="$RUNNER_TEMP/homebrew-fixture"
+          go run -mod=readonly ./cmd/contractual-distribution promote \
+            --manifest "$RUNNER_TEMP/nonexistent-homebrew-manifest.tsv" \
+            --checksums "$fixture_checksums" --version "$fixture_version" \
+            --commit "$APPROVED_COMMIT" --output "$rendered"
+          # Keep the production generator's release validation intact. Only this
+          # temporary formula adapts its version and URLs to the CI snapshots.
+          FIXTURE_VERSION="$fixture_version" python3 - <<'PYFIXTURE'
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          base = os.environ["FIXTURE_VERSION"]
+          snapshot = os.environ["SNAPSHOT_VERSION"]
+          formulae = root / "homebrew-fixture" / "Formula"
+          for formula in sorted(formulae.glob("contractual*.rb")):
+              source = formula.read_text()
+              version = f'  version "{base}"'
+              assert source.count(version) == 1
+              source = source.replace(version, f'  version "{snapshot}"')
+              for target_os in ("darwin", "linux"):
+                  for arch in ("amd64", "arm64"):
+                      original = f"https://github.com/contractual-dev/contractual/releases/download/v{base}/contractual_{base}_{target_os}_{arch}.tar.gz"
+                      archive = root / "homebrew-snapshot" / f"contractual_{snapshot}_{target_os}_{arch}.tar.gz"
+                      assert archive.is_file()
+                      assert source.count(original) == 1
+                      source = source.replace(original, archive.as_uri())
+              formula.write_text(source)
+          assert (formulae / "contractual.rb").is_file()
+          PYFIXTURE
+          git init --initial-branch=main "$rendered"
+          git -C "$rendered" add Formula
+          git -C "$rendered" -c user.name='Contractual CI' -c user.email='ci@example.invalid' \
+            -c core.hooksPath=/dev/null commit -m 'test: install generated snapshot formulae locally'
+      - name: Install, test and uninstall the local formulae
+        shell: bash
+        run: |
+          export HOMEBREW_CACHE="$RUNNER_TEMP/homebrew-fixture-cache"
+          if [[ "$TARGET_OS" == linux ]]; then
+            brew=/home/linuxbrew/.linuxbrew/bin/brew
+          else
+            brew=$(command -v brew)
+          fi
+          test -x "$brew"
+          "$brew" --version
+          installed=$("$brew" list --formula --versions)
+          if grep -Eq '^contractual(-beta)?[[:space:]]' <<< "$installed"; then
+            echo '::error::A Contractual formula is already installed on this runner.'
+            exit 1
+          fi
+          tap="contractual-ci/snapshot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          rendered="$RUNNER_TEMP/homebrew-fixture"
+          archive="$RUNNER_TEMP/homebrew-snapshot/contractual_${SNAPSHOT_VERSION}_${TARGET_OS}_${TARGET_ARCH}.tar.gz"
+          expected="$RUNNER_TEMP/homebrew-fixture-expected"
+          mkdir -p "$expected"
+          tar -xzf "$archive" -C "$expected" contractual
+          test -x "$expected/contractual"
+          current=''
+          tapped=false
+          cleanup() {
+            if [[ -n "$current" ]]; then "$brew" uninstall --force "$current" || true; fi
+            if [[ "$tapped" == true ]]; then "$brew" untap "$tap" || true; fi
+          }
+          trap cleanup EXIT
+          "$brew" tap "$tap" "$rendered"
+          tapped=true
+          for path in "$rendered"/Formula/contractual*.rb; do
+            name=$(basename "$path" .rb)
+            current="$tap/$name"
+            "$brew" install --skip-link "$current"
+            cellar=$("$brew" --cellar "$current")
+            binary="$cellar/$SNAPSHOT_VERSION/bin/contractual"
+            test -x "$binary"
+            cmp "$expected/contractual" "$binary"
+            test "$("$binary" --version)" = "$SNAPSHOT_VERSION"
+            "$brew" test --force "$current"
+            cmp "$expected/contractual" "$binary"
+            shasum -a 256 "$binary"
+            "$brew" uninstall "$current"
+            test ! -e "$binary"
+            current=''
+          done
+          "$brew" untap "$tap"
+          tapped=false
   ci:
     name: CI
     if: always()
-    needs: [native, frozen-e2e, native-parity, native-package, native-smoke]
+    needs: [native, frozen-e2e, native-parity, native-package, native-smoke, native-homebrew]
     runs-on: ubuntu-latest
     steps:
       - name: Require every verification job
@@ -107,9 +249,11 @@ jobs:
           NATIVE_PARITY_RESULT: ${{ needs.native-parity.result }}
           NATIVE_PACKAGE_RESULT: ${{ needs.native-package.result }}
           NATIVE_SMOKE_RESULT: ${{ needs.native-smoke.result }}
+          NATIVE_HOMEBREW_RESULT: ${{ needs.native-homebrew.result }}
         run: |
           test "$GO_RESULT" = success
           test "$FROZEN_E2E_RESULT" = success
           test "$NATIVE_PARITY_RESULT" = success
           test "$NATIVE_PACKAGE_RESULT" = success
           test "$NATIVE_SMOKE_RESULT" = success
+          test "$NATIVE_HOMEBREW_RESULT" = success
