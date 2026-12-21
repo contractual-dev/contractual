@@ -229,7 +229,7 @@ func formula(row release, beta bool) string {
     assert_path_exists testpath/"contractual.yaml"
     system bin/"contractual", "lint"
     assert_match "no changes", shell_output("#{bin}/contractual diff")
-    (testpath/"order.schema.json").write <<~JSON
+    File.write(testpath/"order.schema.json", <<~JSON)
       {"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}
     JSON
     shell_output("#{bin}/contractual breaking", 1)
