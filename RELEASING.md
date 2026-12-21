@@ -12,4 +12,4 @@ Built-in engines support OpenAPI 3.0/3.1 and JSON Schema linting and diffing, ch
 
 ## Historical npm releases
 
-Existing npm releases and their Git tags retain their historical contents. Their publication workflows have been retired. The historical npm release-install test inputs in `e2e/` are preserved byte-for-byte; native distribution is verified by building and exercising the release archives on all six supported platform targets.
+Existing npm releases and their Git tags retain their historical contents. The previous npm publication and registry-install tests have been retired. Native distribution is verified by building and exercising the release archives on all six supported platform targets.

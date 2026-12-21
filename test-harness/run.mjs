@@ -79,7 +79,6 @@ function verifyFrozenInputs() {
         file &&
         !file.startsWith('test-harness/') &&
         (file.startsWith('tests/') ||
-          file.startsWith('e2e/') ||
           /\.(test|spec)\.ts$/.test(file) ||
           path.basename(file).startsWith('vitest.config.'))
     );

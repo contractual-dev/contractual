@@ -4,23 +4,9 @@
   "version": "0.0.0",
   "license": "Apache-2.0",
   "type": "module",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/contractual-dev/contractual.git"
-  },
   "engines": {
     "node": "^24.15.0"
   },
-  "bugs": {
-    "url": "https://github.com/contractual-dev/contractual/issues"
-  },
-  "homepage": "https://contractual.dev",
-  "contributors": [
-    {
-      "name": "Omer Morad",
-      "email": "omer.moradd@gmail.com"
-    }
-  ],
   "scripts": {
     "build": "go build -mod=readonly -trimpath -o dist/ ./cmd/contractual",
     "lint": "go vet ./... && tsc --noEmit",

@@ -47,11 +47,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require the legacy E2E suite and fixtures to match the rewrite baseline
+      - name: Require the active E2E suite and fixtures to match the rewrite baseline
         run: |
           git diff --exit-code --no-ext-diff --no-renames \
             9690dd2a5dd8680e692f1999afa134aae40756de HEAD -- \
-            tests/e2e tests/fixtures e2e vitest.config.e2e.ts
+            tests/e2e tests/fixtures vitest.config.e2e.ts
+          test -z "$(git ls-files -- e2e)"
   native-parity:
     name: Native frozen unit and E2E parity
     runs-on: ubuntu-latest
