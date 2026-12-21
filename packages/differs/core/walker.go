@@ -148,12 +148,20 @@ func compareType(changes []RawChange, old, newS *Object, path string) []RawChang
 		return changes
 	}
 	category := types.ChangeTypeTypeChanged
-	isSubset, isSuperset := subset(b, a), subset(a, b)
+	// An omitted type constraint allows every type. Handle omission before
+	// comparing the normalized slices, where an empty slice is a subset of any set.
 	switch {
-	case len(a) == 0 || (isSubset && !isSuperset):
+	case len(a) == 0:
 		category = types.ChangeTypeTypeNarrowed
-	case len(b) == 0 || (isSuperset && !isSubset):
+	case len(b) == 0:
 		category = types.ChangeTypeTypeWidened
+	default:
+		isSubset, isSuperset := subset(b, a), subset(a, b)
+		if isSubset && !isSuperset {
+			category = types.ChangeTypeTypeNarrowed
+		} else if isSuperset && !isSubset {
+			category = types.ChangeTypeTypeWidened
+		}
 	}
 	return append(changes, raw(JoinPath(path, "type"), category, old.Get("type"), newS.Get("type")))
 }
