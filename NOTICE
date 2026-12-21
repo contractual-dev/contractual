@@ -1,6 +1,8 @@
-Contractual native implementation
+Contractual
+Copyright (C) 2025 Omer Morad
 
-The native implementation is licensed under Apache-2.0 (see LICENSE).
+Licensed under the Apache License, Version 2.0. See LICENSE for details.
+
 The native implementation is adapted from the MIT-licensed TypeScript
 implementation in packages/. Its copyright and permission notice are
 reproduced below.
