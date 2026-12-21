@@ -52,7 +52,7 @@ jobs:
           # Go v2+ requires a major-version module path migration.
           semver='(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?'
           version_pattern="^${semver}$"
-          current_version=$(cat native/version/VERSION)
+          current_version=$(cat version/VERSION)
           [[ "$current_version" =~ $version_pattern ]] || { echo '::error::Invalid version manifest'; exit 1; }
           commit=$(git rev-parse HEAD)
           test "$commit" = "$GITHUB_SHA"

@@ -80,11 +80,11 @@ jobs:
         shell: bash
         run: |
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
-          test "$("$RUNNER_TEMP/contractual" --version)" = "$(cat native/version/VERSION)"
-          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual-testbridge" ./native/e2e/bridge
+          test "$("$RUNNER_TEMP/contractual" --version)" = "$(cat version/VERSION)"
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual-testbridge" ./test-harness/bridge
           CONTRACTUAL_NATIVE_CLI="$RUNNER_TEMP/contractual" \
           CONTRACTUAL_NATIVE_TEST_BRIDGE="$RUNNER_TEMP/contractual-testbridge" \
-          node native/e2e/run.mjs all
+          node test-harness/run.mjs all
       - name: Push the approved version branch
         id: branch
         shell: bash
@@ -94,7 +94,7 @@ jobs:
         run: |
           branch="chore/native-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           git switch -c "$branch"
-          printf '%s\n' "$VERSION" > native/version/VERSION
+          printf '%s\n' "$VERSION" > version/VERSION
           {
             printf '# Contractual %s\n\n' "$VERSION"
             if [[ -n "${RELEASE_NOTES//[[:space:]]/}" ]]; then
@@ -118,10 +118,10 @@ jobs:
             fi
             echo
             printf '[Full changelog](https://github.com/%s/compare/%s...%s)\n' "$GITHUB_REPOSITORY" "$PREVIOUS_TAG" "$PLANNED_COMMIT"
-          } > native/version/RELEASE_NOTES.md
+          } > version/RELEASE_NOTES.md
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add native/version/VERSION native/version/RELEASE_NOTES.md
+          git add version/VERSION version/RELEASE_NOTES.md
           git -c core.hooksPath=/dev/null commit -m "chore: prepare native release v$VERSION"
           git -c push.followTags=false -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"

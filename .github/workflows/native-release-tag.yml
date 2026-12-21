@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
-          version=$(cat native/version/VERSION)
+          version=$(cat version/VERSION)
           tag="v$version"
           [[ "$tag" =~ ^v(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]]
           if [[ -n "$REQUESTED_TAG" && "$REQUESTED_TAG" != "$tag" ]]; then
@@ -98,7 +98,7 @@ jobs:
           git merge-base --is-ancestor "$APPROVED_COMMIT" origin/next
           git switch --detach "$APPROVED_COMMIT"
           test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
-          test "v$(cat native/version/VERSION)" = "$TAG"
+          test "v$(cat version/VERSION)" = "$TAG"
           if [[ -n "$VERIFIED_TAG_OBJECT" ]]; then
             test "$(git rev-parse "refs/tags/$TAG")" = "$VERIFIED_TAG_OBJECT"
             test "$(git ls-remote --refs origin "refs/tags/$TAG" | cut -f1)" = "$VERIFIED_TAG_OBJECT"

@@ -116,7 +116,7 @@ jobs:
             # attested. Verify the candidate provenance and bytes below before retrying.
             test "$(jq -r .status <<< "$run")" = completed
           fi
-          git show "$APPROVED_COMMIT:native/version/RELEASE_NOTES.md" > "$RUNNER_TEMP/native-release-notes.md"
+          git show "$APPROVED_COMMIT:version/RELEASE_NOTES.md" > "$RUNNER_TEMP/native-release-notes.md"
       - uses: actions/download-artifact@v8
         if: inputs.candidate_run == ''
         with:

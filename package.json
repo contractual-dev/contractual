@@ -24,8 +24,8 @@
   "scripts": {
     "build": "go build -mod=readonly -trimpath -o dist/ ./cmd/contractual",
     "lint": "go vet ./... && tsc --noEmit",
-    "test": "go test ./... && node native/e2e/run.mjs unit",
-    "test:e2e": "node native/e2e/run.mjs e2e"
+    "test": "go test ./... && node test-harness/run.mjs unit",
+    "test:e2e": "node test-harness/run.mjs e2e"
   },
   "devDependencies": {
     "@types/node": "22.20.4",

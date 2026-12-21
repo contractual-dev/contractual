@@ -54,7 +54,7 @@ jobs:
           commit=$(git rev-parse HEAD)
           test "$commit" = "$APPROVED_COMMIT"
           test -z "$(git status --porcelain)"
-          version=$(cat native/version/VERSION)
+          version=$(cat version/VERSION)
           if [[ -n "$PROPOSED_VERSION" ]]; then version="$PROPOSED_VERSION"; fi
           semver='(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?'
           version_pattern="^${semver}$"
@@ -67,7 +67,7 @@ jobs:
             tag="v$version"
             test "$GITHUB_REF" = "refs/tags/$tag"
             test "$GITHUB_SHA" = "$commit"
-            test "$version" = "$(cat native/version/VERSION)"
+            test "$version" = "$(cat version/VERSION)"
             test -n "$VERIFIED_TAG_OBJECT"
             test "$(git cat-file -t "refs/tags/$tag")" = tag
             test "$(git rev-parse "refs/tags/$tag")" = "$VERIFIED_TAG_OBJECT"
@@ -111,7 +111,7 @@ jobs:
       - name: Collect complete third-party license and notice texts
         run: |
           modules="$RUNNER_TEMP/native-linked-modules.tsv"
-          licenses="native/version/dist/THIRD_PARTY_LICENSES.txt"
+          licenses="version/dist/THIRD_PARTY_LICENSES.txt"
           mkdir -p "$(dirname "$licenses")"
           : > "$modules"
           for os in linux darwin windows; do
@@ -136,7 +136,7 @@ jobs:
                 cat "$file"
               done <<< "$stdlib_files"
             fi
-            source_notices=$(find native/packages -type f \( -iname 'LICENSE*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' -o -iname 'COPYING*' -o -iname 'COPYRIGHT*' \) | LC_ALL=C sort)
+            source_notices=$(find packages -type f \( -iname 'LICENSE*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' -o -iname 'COPYING*' -o -iname 'COPYRIGHT*' \) | LC_ALL=C sort)
             if [[ -n "$source_notices" ]]; then
               while IFS= read -r file; do
                 printf '\nNative source attribution: %s\n' "$file"

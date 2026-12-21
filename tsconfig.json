@@ -12,6 +12,6 @@
     "esModuleInterop": true
   },
   "include": [
-    "native/e2e/**/*.ts"
+    "test-harness/**/*.ts"
   ]
 }

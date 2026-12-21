@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/contractual-dev/contractual/native/packages/cli"
-	"github.com/contractual-dev/contractual/native/packages/cli/commands"
-	"github.com/contractual-dev/contractual/native/packages/cli/presentation"
-	"github.com/contractual-dev/contractual/native/packages/cli/prompts"
-	releaseVersion "github.com/contractual-dev/contractual/native/version"
+	"github.com/contractual-dev/contractual/packages/cli"
+	"github.com/contractual-dev/contractual/packages/cli/commands"
+	"github.com/contractual-dev/contractual/packages/cli/presentation"
+	"github.com/contractual-dev/contractual/packages/cli/prompts"
+	releaseVersion "github.com/contractual-dev/contractual/version"
 )
 
 // version is injected by the reviewed native release build.

@@ -40,7 +40,7 @@ On Linux, use the shell installer:
 curl -fsSL https://contractual.dev/install.sh | sh
 ```
 
-[Direct downloads and verification](native/version/README.md) cover macOS, Linux and Windows, including version pinning and upgrading. The same CLI commands work on every platform. No language runtime or package manager is required to run the binary.
+[Direct downloads and verification](version/README.md) cover macOS, Linux and Windows, including version pinning and upgrading. The same CLI commands work on every platform. No language runtime or package manager is required to run the binary.
 
 ```sh
 contractual --version

@@ -23,13 +23,13 @@ archives:
       - goos: windows
         formats: [zip]
     files:
-      - src: native/LICENSE
+      - src: LICENSE
         strip_parent: true
-      - src: native/NOTICE
+      - src: NOTICE
         strip_parent: true
-      - src: native/version/README.md
+      - src: version/README.md
         strip_parent: true
-      - src: native/version/dist/THIRD_PARTY_LICENSES.txt
+      - src: version/dist/THIRD_PARTY_LICENSES.txt
         strip_parent: true
 sboms:
   - id: archive-spdx

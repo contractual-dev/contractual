@@ -68,14 +68,14 @@ jobs:
           RELEASE_FINGERPRINT: ${{ vars.NATIVE_RELEASE_GPG_FINGERPRINT }}
         run: |
           git merge-base --is-ancestor "$APPROVED_COMMIT" origin/next
-          version=$(git show "$APPROVED_COMMIT:native/version/VERSION")
+          version=$(git show "$APPROVED_COMMIT:version/VERSION")
           test "v$version" = "$TAG"
-          previous_version=$(git show "$APPROVED_COMMIT^:native/version/VERSION")
+          previous_version=$(git show "$APPROVED_COMMIT^:version/VERSION")
           test "$previous_version" != "$version"
           # The approved squash commit must be the isolated, reviewed version PR.
-          expected=$(printf '%s\n' native/version/RELEASE_NOTES.md native/version/VERSION)
+          expected=$(printf '%s\n' version/RELEASE_NOTES.md version/VERSION)
           test "$(git diff --name-only "$APPROVED_COMMIT^" "$APPROVED_COMMIT")" = "$expected"
-          notes=$(git show "$APPROVED_COMMIT:native/version/RELEASE_NOTES.md")
+          notes=$(git show "$APPROVED_COMMIT:version/RELEASE_NOTES.md")
           test -n "$notes"
           test "$(sed -n '1p' <<< "$notes")" = "# Contractual $version"
           prerelease=false

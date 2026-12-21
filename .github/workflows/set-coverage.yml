@@ -14,7 +14,7 @@ jobs:
         with:
           persist-credentials: false
       - run: test "$(go env GOVERSION)" = go1.26.12
-      - run: go test -coverpkg=./cmd/...,./native/packages/...,./native/version -coverprofile="$RUNNER_TEMP/coverage.out" ./...
+      - run: go test -coverpkg=./cmd/...,./packages/...,./version -coverprofile="$RUNNER_TEMP/coverage.out" ./...
       - name: Upload report to Codecov
         uses: codecov/codecov-action@v7
         with:

@@ -1,6 +1,6 @@
 # Contributing to Contractual
 
-All development targets `next`. Contractual has a single root Go module with library packages under `native/packages/` and the CLI entrypoint under `cmd/contractual/`.
+All development targets `next`. Contractual has a single root Go module with library packages under `packages/` and the CLI entrypoint under `cmd/contractual/`.
 
 ```sh
 git fetch origin
@@ -29,7 +29,7 @@ pnpm test
 pnpm test:e2e
 ```
 
-The test harness compiles the native executables and verifies the frozen inputs and test case inventory. See [the native E2E harness](native/e2e/README.md). CI tests the six native distribution archives and performs Go and test-dependency security checks. Normal CI never publishes or tags. Use existing GitHub Actions and native workflow commands, without a separate scripts folder or custom package-verification action.
+The test harness compiles the native executables and verifies the frozen inputs and test case inventory. See [the native E2E harness](test-harness/README.md). CI tests the six native distribution archives and performs Go and test-dependency security checks. Normal CI never publishes or tags. Use existing GitHub Actions and native workflow commands, without a separate scripts folder or custom package-verification action.
 
 ## Open a PR to next
 
