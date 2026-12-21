@@ -53,7 +53,7 @@ func ConfigLayersWithOptions(path string, options Options) ([]ConfigLayer, error
 	if err != nil {
 		return nil, err
 	}
-	if !isHTTP(source) {
+	if !isRemoteSource(source) {
 		if err := rejectDefaultPlugin(filepath.Dir(source)); err != nil {
 			return nil, err
 		}
@@ -190,7 +190,7 @@ func (g *configGraph) visitScope(source, pointer string, config *core.Object) er
 	return nil
 }
 func isConfigRef(name string) bool {
-	if isHTTP(name) || strings.HasPrefix(name, "file://") || strings.HasPrefix(name, "data:") {
+	if isRemoteSource(name) || strings.HasPrefix(name, "file://") {
 		return true
 	}
 	return filepath.Ext(name) != ""

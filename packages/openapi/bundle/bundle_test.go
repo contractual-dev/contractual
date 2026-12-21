@@ -178,6 +178,30 @@ components:
 	}
 }
 
+func TestDataDocumentCannotResolveLocalReferences(t *testing.T) {
+	const dataDocument = "data:application/json,%7B%7D"
+	tests := []struct {
+		name string
+		ref  string
+	}{
+		{"file URL", "file:///local-model.json"},
+		{"absolute path", "/local-model.json"},
+		{"relative path", "local-model.json"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// Source resolution must refuse a local path before opening any file.
+			if source, err := canonicalSource(dataDocument, test.ref); err == nil {
+				t.Fatalf("data document resolved a local reference to %q", source)
+			}
+		})
+	}
+	const remote = "https://spec.example/model.json"
+	if source, err := canonicalSource(dataDocument, remote); err != nil || source != remote {
+		t.Fatalf("absolute remote reference: %q, %v", source, err)
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -276,7 +276,7 @@ func canonicalSource(base, ref string) (string, error) {
 		return base, nil
 	}
 	if fileURL := strings.HasPrefix(ref, "file://"); fileURL {
-		if isHTTP(base) {
+		if isRemoteSource(base) {
 			return "", fmt.Errorf("A remote document can't reference %s, which is a local file.", ref)
 		}
 		u, err := url.Parse(ref)
@@ -288,7 +288,7 @@ func canonicalSource(base, ref string) (string, error) {
 		}
 		return filepath.Abs(filepath.FromSlash(u.Path))
 	}
-	if isHTTP(ref) || strings.HasPrefix(ref, "data:") {
+	if isRemoteSource(ref) {
 		u, e := url.Parse(ref)
 		if e != nil {
 			return "", e
@@ -296,7 +296,7 @@ func canonicalSource(base, ref string) (string, error) {
 		u.Fragment = ""
 		return u.String(), nil
 	}
-	if isHTTP(base) {
+	if isRemoteSource(base) {
 		b, e := url.Parse(base)
 		if e != nil {
 			return "", e
@@ -322,6 +322,11 @@ func canonicalSource(base, ref string) (string, error) {
 }
 func isHTTP(source string) bool {
 	return strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://")
+}
+
+// Data documents also originate outside the local-file resolver boundary.
+func isRemoteSource(source string) bool {
+	return isHTTP(source) || strings.HasPrefix(source, "data:")
 }
 
 func (l *documentLoader) load(source string, isRoot bool) (loadedDocument, error) {
