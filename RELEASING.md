@@ -2,6 +2,8 @@
 
 Contractual's application releases are native Go binaries. Follow the [native release workflow](native/version/RELEASING.md) for version planning, reviewed version PRs, signed tags, approved binary publication, and published-asset verification.
 
+After successful publication and verification, follow the [native distribution promotion](native/version/RELEASING.md#promote-native-distribution) to prepare separate reviewed Homebrew and website updates.
+
 Release preparation, signing and publication require Omer's explicit approval. Review and merge version PRs into `next` under the existing branch ruleset.
 
 ## Supported release scope
