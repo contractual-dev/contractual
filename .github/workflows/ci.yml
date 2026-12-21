@@ -94,9 +94,55 @@ jobs:
       artifact: ${{ needs.native-package.outputs.artifact }}
       version: ${{ needs.native-package.outputs.version }}
       commit: ${{ needs.native-package.outputs.commit }}
+  native-homebrew-fixture:
+    name: Render Homebrew snapshot formulae
+    needs: native-package
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact: native-homebrew-fixture-${{ github.run_attempt }}
+    env:
+      GOTOOLCHAIN: go1.26.12
+      SNAPSHOT_VERSION: ${{ needs.native-package.outputs.version }}
+      APPROVED_COMMIT: ${{ needs.native-package.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.native-package.outputs.artifact }}
+          path: ${{ runner.temp }}/homebrew-snapshot
+      - name: Render formulae from the actual packaged snapshot checksums
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
+          test "$(go env GOVERSION)" = go1.26.12
+          archive_dir="$RUNNER_TEMP/homebrew-snapshot"
+          (cd "$archive_dir" && shasum -a 256 -c checksums.txt)
+          fixture_version=${SNAPSHOT_VERSION%%-SNAPSHOT-*}
+          test "$fixture_version" != "$SNAPSHOT_VERSION"
+          prefix="contractual_${SNAPSHOT_VERSION}_"
+          fixture_checksums="$RUNNER_TEMP/homebrew-fixture-checksums.txt"
+          while read -r digest name; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$name" == "$prefix"* ]]
+            printf '%s  contractual_%s_%s\n' "$digest" "$fixture_version" "${name#"$prefix"}"
+          done < "$archive_dir/checksums.txt" > "$fixture_checksums"
+          rendered="$RUNNER_TEMP/homebrew-fixture"
+          go run -mod=readonly ./cmd/contractual-distribution promote \
+            --manifest "$RUNNER_TEMP/nonexistent-homebrew-manifest.tsv" \
+            --checksums "$fixture_checksums" --version "$fixture_version" \
+            --commit "$APPROVED_COMMIT" --output "$rendered"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-homebrew-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homebrew-fixture/Formula/*.rb
+          if-no-files-found: error
+          retention-days: 7
   native-homebrew:
     name: Homebrew snapshot (${{ matrix.os }} ${{ matrix.arch }})
-    needs: native-package
+    needs: [native-package, native-homebrew-fixture]
     strategy:
       fail-fast: false
       matrix:
@@ -115,9 +161,7 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     env:
-      GOTOOLCHAIN: go1.26.12
       SNAPSHOT_VERSION: ${{ needs.native-package.outputs.version }}
-      APPROVED_COMMIT: ${{ needs.native-package.outputs.commit }}
       TARGET_OS: ${{ matrix.os }}
       TARGET_ARCH: ${{ matrix.arch }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -126,37 +170,25 @@ jobs:
       HOMEBREW_NO_AUTOREMOVE: '1'
       HOMEBREW_DEVELOPER: '1'
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.native-package.outputs.artifact }}
           path: ${{ runner.temp }}/homebrew-snapshot
-      - name: Render a local tap from the actual packaged snapshot checksums
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.native-homebrew-fixture.outputs.artifact }}
+          path: ${{ runner.temp }}/homebrew-fixture/Formula
+      - name: Adapt the rendered formulae to the local snapshot files
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
-          test "$(go env GOVERSION)" = go1.26.12
-          test "$(go env GOOS)" = "$TARGET_OS"
-          test "$(go env GOARCH)" = "$TARGET_ARCH"
-          archive_dir="$RUNNER_TEMP/homebrew-snapshot"
-          (cd "$archive_dir" && shasum -a 256 -c checksums.txt)
+          case "$(uname -s):$(uname -m):$TARGET_OS:$TARGET_ARCH" in
+            Darwin:x86_64:darwin:amd64|Darwin:arm64:darwin:arm64|Linux:x86_64:linux:amd64|Linux:aarch64:linux:arm64) ;;
+            *) echo '::error::Unexpected Homebrew fixture runner OS or architecture'; exit 1 ;;
+          esac
+          (cd "$RUNNER_TEMP/homebrew-snapshot" && shasum -a 256 -c checksums.txt)
           fixture_version=${SNAPSHOT_VERSION%%-SNAPSHOT-*}
           test "$fixture_version" != "$SNAPSHOT_VERSION"
-          prefix="contractual_${SNAPSHOT_VERSION}_"
-          fixture_checksums="$RUNNER_TEMP/homebrew-fixture-checksums.txt"
-          while read -r digest name; do
-            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
-            [[ "$name" == "$prefix"* ]]
-            printf '%s  contractual_%s_%s\n' "$digest" "$fixture_version" "${name#"$prefix"}"
-          done < "$archive_dir/checksums.txt" > "$fixture_checksums"
           rendered="$RUNNER_TEMP/homebrew-fixture"
-          go run -mod=readonly ./cmd/contractual-distribution promote \
-            --manifest "$RUNNER_TEMP/nonexistent-homebrew-manifest.tsv" \
-            --checksums "$fixture_checksums" --version "$fixture_version" \
-            --commit "$APPROVED_COMMIT" --output "$rendered"
           # Keep the production generator's release validation intact. Only this
           # temporary formula adapts its version and URLs to the CI snapshots.
           FIXTURE_VERSION="$fixture_version" python3 - <<'PYFIXTURE'
@@ -239,7 +271,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [native, frozen-e2e, native-parity, native-package, native-smoke, native-homebrew]
+    needs: [native, frozen-e2e, native-parity, native-package, native-smoke, native-homebrew-fixture, native-homebrew]
     runs-on: ubuntu-latest
     steps:
       - name: Require every verification job
@@ -249,6 +281,7 @@ jobs:
           NATIVE_PARITY_RESULT: ${{ needs.native-parity.result }}
           NATIVE_PACKAGE_RESULT: ${{ needs.native-package.result }}
           NATIVE_SMOKE_RESULT: ${{ needs.native-smoke.result }}
+          NATIVE_HOMEBREW_FIXTURE_RESULT: ${{ needs.native-homebrew-fixture.result }}
           NATIVE_HOMEBREW_RESULT: ${{ needs.native-homebrew.result }}
         run: |
           test "$GO_RESULT" = success
@@ -256,4 +289,5 @@ jobs:
           test "$NATIVE_PARITY_RESULT" = success
           test "$NATIVE_PACKAGE_RESULT" = success
           test "$NATIVE_SMOKE_RESULT" = success
+          test "$NATIVE_HOMEBREW_FIXTURE_RESULT" = success
           test "$NATIVE_HOMEBREW_RESULT" = success
