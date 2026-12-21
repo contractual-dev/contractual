@@ -149,6 +149,8 @@ jobs:
           tool="$RUNNER_TEMP/contractual-distribution"
           generated="$RUNNER_TEMP/distribution-generated"
           if [[ "$TARGET" == tap ]]; then
+            test -f "$destination/distribution.tsv" || { echo '::error::Merge the tap setup before promoting a release.'; exit 1; }
+            test -f "$destination/.github/workflows/ci.yml"
             test ! -L "$destination/distribution.tsv"
             test ! -L "$destination/Formula"
             "$tool" promote --manifest "$destination/distribution.tsv" \
@@ -169,6 +171,9 @@ jobs:
               fi
             done
           else
+            for file in public/install.sh public/distribution.tsv src/lib/distribution.mjs; do
+              test -f "$destination/$file" && test ! -L "$destination/$file" || { echo '::error::Merge the native installation website PR before promoting a release.'; exit 1; }
+            done
             test ! -L "$destination/public"
             test ! -L "$destination/public/distribution.tsv"
             "$tool" check-update --current "$destination/public/distribution.tsv" \
