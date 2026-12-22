@@ -14,7 +14,7 @@
     "test:e2e": "node test-harness/run.mjs e2e"
   },
   "devDependencies": {
-    "@types/node": "22.20.4",
+    "@types/node": "26.6.12",
     "typescript": "5.7.3",
     "vite": "7.3.8",
     "vitest": "4.1.12",
