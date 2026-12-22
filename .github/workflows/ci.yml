@@ -83,7 +83,7 @@ jobs:
           echo "CONTRACTUAL_NATIVE_TEST_BRIDGE=$RUNNER_TEMP/contractual-testbridge" >> "$GITHUB_ENV"
       - run: node test-harness/run.mjs all
       - name: Check the native CLI against beta acceptance cases
-        run: pnpm exec vitest run --config tests/acceptance/vitest.config.ts
+        run: pnpm exec vitest run --config test-harness/acceptance/vitest.config.ts
   native-package:
     uses: ./.github/workflows/native-package.yml
     with:
