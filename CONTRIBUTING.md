@@ -33,6 +33,8 @@ The test harness compiles the native executables and verifies the frozen inputs 
 
 ## Open a PR to next
 
+In the PR description, explain the behavior you expect and give an example that would expose a regression. Distinguish checks you performed manually from automated tests and agent reviews. Link the relevant results and flag anything you could not verify. See [How We Build Contractual](DEVELOPMENT.md) for examples.
+
 Use a Conventional Commit title: `fix(cli): handle missing snapshots`, `feat(differs.core): classify new constraints`, or `docs: clarify supported formats`. Supported types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. Use `!` before the colon for a breaking change.
 
 One approving review, resolved conversations, an up-to-date branch, and passing `CI` and `PR title` checks are required. PRs are squash merged, with the PR title used as the commit subject. The ruleset is managed directly in the repository's GitHub settings; no ruleset JSON file is needed.
