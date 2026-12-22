@@ -1,0 +1,446 @@
+[
+  {
+    "oldSpec": "petstore-base.yaml",
+    "newSpec": "petstore-breaking-endpoint-removed.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1pet~1findByTags",
+          "severity": "breaking",
+          "category": "path-removed",
+          "message": "Path removed: /pet/findByTags",
+          "oldValue": "/pet/findByTags"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "oldSpec": "petstore-base.yaml",
+    "newSpec": "petstore-nonbreaking-endpoint-added.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1pet~1health",
+          "severity": "non-breaking",
+          "category": "path-added",
+          "message": "New path added: /pet/health",
+          "newValue": "/pet/health"
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 1,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "minor"
+    }
+  },
+  {
+    "oldSpec": "petstore-base.yaml",
+    "newSpec": "petstore-identical.yaml",
+    "result": {
+      "contract": "",
+      "changes": [],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "none"
+    }
+  },
+  {
+    "oldSpec": "petstore-base.yaml",
+    "newSpec": "petstore-breaking-type-changed.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1store~1order/post/requestBody/content/schema/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order]/post/requestBody/content/schema/properties/id/type",
+          "oldValue": "integer",
+          "newValue": "string"
+        },
+        {
+          "path": "/paths/~1store~1order/post/requestBody/content/schema/properties/id/format",
+          "severity": "patch",
+          "category": "format-removed",
+          "message": "Format \"int64\" removed at /paths/[/store/order]/post/requestBody/content/schema/properties/id/format",
+          "oldValue": "int64"
+        },
+        {
+          "path": "/paths/~1store~1order/post/responses/200/content/schema/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order]/post/responses/200/content/schema/properties/id/type",
+          "oldValue": "integer",
+          "newValue": "string"
+        },
+        {
+          "path": "/paths/~1store~1order/post/responses/200/content/schema/properties/id/format",
+          "severity": "patch",
+          "category": "format-removed",
+          "message": "Format \"int64\" removed at /paths/[/store/order]/post/responses/200/content/schema/properties/id/format",
+          "oldValue": "int64"
+        },
+        {
+          "path": "/paths/~1store~1order~1{orderId}/get/responses/200/content/schema/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order/{orderId}]/get/responses/200/content/schema/properties/id/type",
+          "oldValue": "integer",
+          "newValue": "string"
+        },
+        {
+          "path": "/paths/~1store~1order~1{orderId}/get/responses/200/content/schema/properties/id/format",
+          "severity": "patch",
+          "category": "format-removed",
+          "message": "Format \"int64\" removed at /paths/[/store/order/{orderId}]/get/responses/200/content/schema/properties/id/format",
+          "oldValue": "int64"
+        }
+      ],
+      "summary": {
+        "breaking": 3,
+        "nonBreaking": 0,
+        "patch": 3,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "oldSpec": "petstore-base.yaml",
+    "newSpec": "petstore-nonbreaking-description.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/info/description",
+          "severity": "patch",
+          "category": "description-changed",
+          "message": "Description changed at /info/description",
+          "oldValue": "This is a sample Pet Store Server based on the OpenAPI 3.0 specification.  You can find out more about\nSwagger at [https://swagger.io](https://swagger.io). In the third iteration of the pet store, we've switched to the design first approach!\nYou can now help us improve the API whether it's by making changes to the definition itself or to the code.\nThat way, with time, we can improve the API in general, and expose some of the new features in OAS3.\n\nSome useful links:\n- [The Pet Store repository](https://github.com/swagger-api/swagger-petstore)\n- [The source API definition for the Pet Store](https://github.com/swagger-api/swagger-petstore/blob/master/src/main/resources/openapi.yaml)",
+          "newValue": "This is a sample Pet Store Server based on the OpenAPI 3.0 specification. You can find out more about\nSwagger at [https://swagger.io](https://swagger.io). We've switched to the design first approach!\nHelp us improve the API by making changes to the definition itself or to the code.\nOver time, we can improve the API and expose new features in OAS3.\n\nUseful links:\n- [Pet Store repository](https://github.com/swagger-api/swagger-petstore)\n- [Source API definition](https://github.com/swagger-api/swagger-petstore/blob/master/src/main/resources/openapi.yaml)"
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 0,
+        "patch": 1,
+        "unknown": 0
+      },
+      "suggestedBump": "patch"
+    }
+  },
+  {
+    "oldSpec": "required-properties-base.yaml",
+    "newSpec": "response-goals-optional.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1agents/post/responses/200/content/schema/required",
+          "severity": "breaking",
+          "category": "required-removed",
+          "message": "Field \"goals\" made optional at /paths/[/agents]/post/responses/200/content/schema/required",
+          "oldValue": "goals"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "oldSpec": "required-properties-base.yaml",
+    "newSpec": "request-goals-optional.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1agents/post/requestBody/content/schema/required",
+          "severity": "non-breaking",
+          "category": "required-removed",
+          "message": "Field \"goals\" made optional at /paths/[/agents]/post/requestBody/content/schema/required",
+          "oldValue": "goals"
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 1,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "minor"
+    }
+  },
+  {
+    "oldSpec": "petstore-31-base.yaml",
+    "newSpec": "petstore-31-breaking-endpoint-removed.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1pets~1{petId}",
+          "severity": "breaking",
+          "category": "path-removed",
+          "message": "Path removed: /pets/{petId}",
+          "oldValue": "/pets/{petId}"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "oldSpec": "petstore-31-base.yaml",
+    "newSpec": "petstore-31-breaking-type-narrowed.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1pets/get/responses/200/content/schema/items/properties/tag/type",
+          "severity": "breaking",
+          "category": "type-narrowed",
+          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets]/get/responses/200/content/schema/items/properties/tag/type",
+          "oldValue": [
+            "string",
+            "null"
+          ],
+          "newValue": "string"
+        },
+        {
+          "path": "/paths/~1pets/post/responses/201/content/schema/properties/tag/type",
+          "severity": "breaking",
+          "category": "type-narrowed",
+          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets]/post/responses/201/content/schema/properties/tag/type",
+          "oldValue": [
+            "string",
+            "null"
+          ],
+          "newValue": "string"
+        },
+        {
+          "path": "/paths/~1pets~1{petId}/get/responses/200/content/schema/properties/tag/type",
+          "severity": "breaking",
+          "category": "type-narrowed",
+          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets/{petId}]/get/responses/200/content/schema/properties/tag/type",
+          "oldValue": [
+            "string",
+            "null"
+          ],
+          "newValue": "string"
+        }
+      ],
+      "summary": {
+        "breaking": 3,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "oldSpec": "petstore-31-base.yaml",
+    "newSpec": "petstore-31-nonbreaking-type-widened.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1pets/get/responses/200/content/schema/items/properties/id/type",
+          "severity": "non-breaking",
+          "category": "type-widened",
+          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets]/get/responses/200/content/schema/items/properties/id/type",
+          "oldValue": "integer",
+          "newValue": [
+            "integer",
+            "string"
+          ]
+        },
+        {
+          "path": "/paths/~1pets/post/responses/201/content/schema/properties/id/type",
+          "severity": "non-breaking",
+          "category": "type-widened",
+          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets]/post/responses/201/content/schema/properties/id/type",
+          "oldValue": "integer",
+          "newValue": [
+            "integer",
+            "string"
+          ]
+        },
+        {
+          "path": "/paths/~1pets~1{petId}/get/responses/200/content/schema/properties/id/type",
+          "severity": "non-breaking",
+          "category": "type-widened",
+          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets/{petId}]/get/responses/200/content/schema/properties/id/type",
+          "oldValue": "integer",
+          "newValue": [
+            "integer",
+            "string"
+          ]
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 3,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "minor"
+    }
+  },
+  {
+    "oldSpec": "petstore-31-base.yaml",
+    "newSpec": "petstore-31-base.yaml",
+    "result": {
+      "contract": "",
+      "changes": [],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "none"
+    }
+  },
+  {
+    "oldSpec": "circular-refs-base.yaml",
+    "newSpec": "circular-refs-base.yaml",
+    "result": {
+      "contract": "",
+      "changes": [],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "none"
+    }
+  },
+  {
+    "oldSpec": "circular-refs-base.yaml",
+    "newSpec": "circular-refs-breaking.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1categories/get/responses/200/content/schema/items/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/categories]/get/responses/200/content/schema/items/properties/id/type",
+          "oldValue": "integer",
+          "newValue": "string"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "oldSpec": "petstore-31-base.yaml",
+    "newSpec": "petstore-31-nonbreaking-optional-param.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1pets/get/parameters/offset",
+          "severity": "non-breaking",
+          "category": "parameter-added",
+          "message": "Optional parameter added at /paths/[/pets]/get/parameters/offset",
+          "newValue": "query:offset"
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 1,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "minor"
+    }
+  },
+  {
+    "oldSpec": "petstore-31-base.yaml",
+    "newSpec": "petstore-31-breaking-required-param.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1pets/get/parameters/apiKey",
+          "severity": "breaking",
+          "category": "parameter-required-added",
+          "message": "Required parameter added at /paths/[/pets]/get/parameters/apiKey",
+          "newValue": "query:apiKey"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "oldSpec": "petstore-31-base.yaml",
+    "newSpec": "petstore-31-description-changed.yaml",
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1pets/get/summary",
+          "severity": "patch",
+          "category": "title-changed",
+          "message": "Title changed at /paths/[/pets]/get/summary",
+          "oldValue": "List all pets",
+          "newValue": "List all available pets"
+        },
+        {
+          "path": "/paths/~1pets/post/description",
+          "severity": "patch",
+          "category": "description-changed",
+          "message": "Description changed at /paths/[/pets]/post/description",
+          "newValue": "Creates a new pet in the store. Requires a valid pet name."
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 0,
+        "patch": 2,
+        "unknown": 0
+      },
+      "suggestedBump": "patch"
+    }
+  }
+]

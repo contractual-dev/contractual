@@ -1,34 +1,17 @@
 {
   "compilerOptions": {
-    "module": "esnext",
-    "target": "esnext",
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
     "skipLibCheck": true,
-    "declaration": true,
-    "removeComments": false,
-    "emitDecoratorMetadata": true,
-    "experimentalDecorators": true,
-    "sourceMap": true,
-    "baseUrl": "./",
-    "outDir": "./dist",
-    "incremental": false,
-    "noImplicitAny": true,
-    "strictNullChecks": true,
-    "moduleResolution": "node",
-    "esModuleInterop": true,
-    "resolveJsonModule": true,
     "types": [
-      "node",
-      "vitest"
+      "node"
     ],
-    "allowSyntheticDefaultImports": true
+    "esModuleInterop": true
   },
-  "exclude": [
-    "e2e",
-    "index.ts",
-    "node_modules",
-    "dist",
-    "__test__",
-    "env",
-    "coverage"
+  "include": [
+    "test-harness/**/*.ts"
   ]
 }

@@ -1,0 +1,37 @@
+name: Native Release Preview
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel (auto continues the current channel)
+        type: choice
+        options: [auto, beta, stable]
+        default: auto
+        required: true
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/next'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: next
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact trusted preview source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+  plan:
+    needs: preview
+    uses: ./.github/workflows/native-version-plan.yml
+    with:
+      channel: ${{ inputs.channel }}
+  package:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    uses: ./.github/workflows/native-package.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+      snapshot: true
+      version: ${{ needs.plan.outputs.version }}

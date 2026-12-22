@@ -1,0 +1,137 @@
+name: Sign Native Release Tag
+on:
+  pull_request:
+    types: [closed]
+    branches: [next]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full reviewed version PR squash commit on next, approved by Omer
+        required: true
+        type: string
+      tag:
+        description: Exact native root version tag approved for signing
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/next') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.event.pull_request.head.ref, 'chore/native-release-'))
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      tag: ${{ steps.source.outputs.tag }}
+    env:
+      APPROVED_COMMIT: ${{ github.event.pull_request.merge_commit_sha || inputs.commit }}
+      REQUESTED_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Require a reviewed next commit
+        shell: bash
+        run: |
+          test "$GITHUB_REF" = refs/heads/next
+          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.APPROVED_COMMIT }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the reviewed native version
+        id: source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
+          version=$(cat version/VERSION)
+          tag="v$version"
+          [[ "$tag" =~ ^v(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]]
+          if [[ -n "$REQUESTED_TAG" && "$REQUESTED_TAG" != "$tag" ]]; then
+            echo '::error::Requested tag does not match the reviewed version'
+            exit 1
+          fi
+          {
+            echo "commit=$APPROVED_COMMIT"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+  identity:
+    needs: plan
+    uses: ./.github/workflows/native-release-identity.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+      tag: ${{ needs.plan.outputs.tag }}
+      require_signed_tag: false
+      wait_for_ci: true
+  sign:
+    needs: [plan, identity]
+    if: github.ref == 'refs/heads/next'
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      APPROVED_COMMIT: ${{ needs.plan.outputs.commit }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERIFIED_TAG_OBJECT: ${{ needs.identity.outputs.tag_object }}
+      RELEASE_FINGERPRINT: ${{ vars.NATIVE_RELEASE_GPG_FINGERPRINT }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: next
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Sign or preserve the exact native tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          SIGNING_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+          RELEASE_GIT_NAME: ${{ vars.RELEASE_GIT_NAME }}
+          RELEASE_GIT_EMAIL: ${{ vars.RELEASE_GIT_EMAIL }}
+        run: |
+          git merge-base --is-ancestor "$APPROVED_COMMIT" origin/next
+          git switch --detach "$APPROVED_COMMIT"
+          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
+          test "v$(cat version/VERSION)" = "$TAG"
+          if [[ -n "$VERIFIED_TAG_OBJECT" ]]; then
+            test "$(git rev-parse "refs/tags/$TAG")" = "$VERIFIED_TAG_OBJECT"
+            test "$(git ls-remote --refs origin "refs/tags/$TAG" | cut -f1)" = "$VERIFIED_TAG_OBJECT"
+            echo "Verified and preserved $TAG at $APPROVED_COMMIT" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          remote_tag=$(git ls-remote --refs origin "refs/tags/$TAG")
+          test -z "$remote_tag"
+          test -n "$RELEASE_PRIVATE_KEY"
+          test -n "$RELEASE_GIT_NAME"
+          test -n "$RELEASE_GIT_EMAIL"
+          [[ "$RELEASE_FINGERPRINT" =~ ^[0-9A-F]{40}$ ]] || { echo '::error::Configure the release key fingerprint'; exit 1; }
+          test "$SIGNING_FINGERPRINT" = "$RELEASE_FINGERPRINT"
+          export GNUPGHOME="$RUNNER_TEMP/native-release-signing-gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          trap 'gpgconf --kill gpg-agent || true; rm -rf -- "$GNUPGHOME"' EXIT
+          printf '%s' "$RELEASE_PRIVATE_KEY" | gpg --batch --import
+          fingerprint=$(gpg --batch --with-colons --list-secret-keys "$RELEASE_FINGERPRINT" | awk -F: '$1 == "fpr" { print $10; exit }')
+          test "$fingerprint" = "$RELEASE_FINGERPRINT"
+          gpg --batch --with-colons --list-keys "$RELEASE_FINGERPRINT" | \
+            awk -F: -v email="$RELEASE_GIT_EMAIL" '$1 == "uid" && index($10, "<" email ">") { found = 1 } END { exit !found }'
+          git config user.name "$RELEASE_GIT_NAME"
+          git config user.email "$RELEASE_GIT_EMAIL"
+          git config gpg.format openpgp
+          git config gpg.program gpg
+          git tag --sign --local-user "$RELEASE_FINGERPRINT" --message "Release $TAG" "$TAG" "$APPROVED_COMMIT"
+          git verify-tag "$TAG"
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$APPROVED_COMMIT"
+          tag_object=$(git rev-parse "refs/tags/$TAG")
+          git -c push.followTags=false -c credential.helper='!gh auth git-credential' \
+            push --atomic origin "refs/tags/$TAG"
+          test "$(git ls-remote --refs origin "refs/tags/$TAG" | cut -f1)" = "$tag_object"
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" | \
+            jq -e --arg sha "$APPROVED_COMMIT" --arg tag "$TAG" \
+              '.tag == $tag and .object.type == "commit" and .object.sha == $sha and .verification.verified == true' > /dev/null
+          echo "Signed $TAG at $APPROVED_COMMIT (tag object $tag_object)" >> "$GITHUB_STEP_SUMMARY"

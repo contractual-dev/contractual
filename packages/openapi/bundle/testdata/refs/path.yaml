@@ -1,0 +1,11 @@
+get:
+  operationId: read
+  responses:
+    '200':
+      description: OK
+      content:
+        application/json:
+          schema:
+            $ref: ./schema.yaml#/A
+          example:
+            $ref: ./example.txt
