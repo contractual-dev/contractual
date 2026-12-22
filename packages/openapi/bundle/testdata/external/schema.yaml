@@ -1,0 +1,7 @@
+Thing:
+  type: object
+  properties:
+    child:
+      $ref: "#/Thing"
+    value:
+      type: string

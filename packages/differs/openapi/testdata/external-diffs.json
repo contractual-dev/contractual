@@ -1,0 +1,306 @@
+[
+  {
+    "scenario": "external circular schema reference compares changed type",
+    "oldFiles": {
+      "api.json": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "External schema",
+          "version": "1.0.0"
+        },
+        "paths": {
+          "/example": {
+            "get": {
+              "responses": {
+                "200": {
+                  "description": "ok",
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "./schema.json#/Thing"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema.json": {
+        "Thing": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "self": {
+              "$ref": "#/Thing"
+            }
+          }
+        }
+      }
+    },
+    "newFiles": {
+      "api.json": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "External schema",
+          "version": "1.0.0"
+        },
+        "paths": {
+          "/example": {
+            "get": {
+              "responses": {
+                "200": {
+                  "description": "ok",
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "./schema.json#/Thing"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema.json": {
+        "Thing": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "self": {
+              "$ref": "#/Thing"
+            }
+          }
+        }
+      }
+    },
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1example/get/responses/200/content/schema/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"string\" to \"integer\" at /paths/[/example]/get/responses/200/content/schema/properties/id/type",
+          "oldValue": "string",
+          "newValue": "integer"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "scenario": "different external schemas with colliding names retain their identity and siblings",
+    "oldFiles": {
+      "api.json": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "External schema",
+          "version": "1.0.0"
+        },
+        "paths": {
+          "/example": {
+            "get": {
+              "responses": {
+                "200": {
+                  "description": "ok",
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "type": "object",
+                        "properties": {
+                          "left": {
+                            "$ref": "./left.json#/Thing",
+                            "description": "authored sibling"
+                          },
+                          "right": {
+                            "$ref": "./right.json#/Thing"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "components": {
+          "schemas": {
+            "Thing": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "left.json": {
+        "Thing": {
+          "type": "integer",
+          "examples": []
+        }
+      },
+      "right.json": {
+        "Thing": {
+          "type": "string",
+          "examples": []
+        }
+      }
+    },
+    "newFiles": {
+      "api.json": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "External schema",
+          "version": "1.0.0"
+        },
+        "paths": {
+          "/example": {
+            "get": {
+              "responses": {
+                "200": {
+                  "description": "ok",
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "type": "object",
+                        "properties": {
+                          "left": {
+                            "$ref": "./left.json#/Thing",
+                            "description": "authored sibling"
+                          },
+                          "right": {
+                            "$ref": "./right.json#/Thing"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "components": {
+          "schemas": {
+            "Thing": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "left.json": {
+        "Thing": {
+          "type": "integer",
+          "examples": []
+        }
+      },
+      "right.json": {
+        "Thing": {
+          "type": "boolean",
+          "examples": []
+        }
+      }
+    },
+    "result": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/paths/~1example/get/responses/200/content/schema/properties/right/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"string\" to \"boolean\" at /paths/[/example]/get/responses/200/content/schema/properties/right/type",
+          "oldValue": "string",
+          "newValue": "boolean"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "scenario": "unresolved external refs produce a partial spec",
+    "oldFiles": {
+      "api.json": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "External schema",
+          "version": "1.0.0"
+        },
+        "paths": {
+          "/example": {
+            "get": {
+              "responses": {
+                "200": {
+                  "description": "ok",
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "./missing.json#/Thing"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "newFiles": {
+      "api.json": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "External schema",
+          "version": "1.0.0"
+        },
+        "paths": {
+          "/example": {
+            "get": {
+              "responses": {
+                "200": {
+                  "description": "ok",
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "./missing.json#/Thing"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "result": {
+      "contract": "",
+      "changes": [],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "none"
+    }
+  }
+]

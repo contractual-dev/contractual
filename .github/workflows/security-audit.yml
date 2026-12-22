@@ -1,7 +1,7 @@
 name: Dependency security audit
 on:
   pull_request:
-    branches: [next]
+    branches: [next, 'feat/go-*']
   push:
     branches: [next]
   schedule:
@@ -21,7 +21,7 @@ jobs:
           version: 9.15.4
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       - name: Install dependencies for complete audit paths
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Audit dependencies

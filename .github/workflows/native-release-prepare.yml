@@ -1,0 +1,149 @@
+name: Prepare Native Release
+on:
+  workflow_dispatch:
+    inputs:
+      preview_version:
+        description: Optional exact version from the reviewed preview (supply with preview commit)
+        required: false
+        type: string
+      channel:
+        description: Same release channel selected in the preview
+        type: choice
+        options: [auto, beta, stable]
+        default: auto
+        required: true
+      preview_commit:
+        description: Optional exact commit from the reviewed preview (supply with preview version)
+        required: false
+        type: string
+      release_notes:
+        description: Optional additional notes for the generated changelog
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  plan:
+    uses: ./.github/workflows/native-version-plan.yml
+    with:
+      channel: ${{ inputs.channel }}
+  prepare:
+    needs: plan
+    if: github.ref == 'refs/heads/next' && needs.plan.outputs.changed == 'true'
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PREVIEW_VERSION: ${{ inputs.preview_version }}
+      PREVIEW_COMMIT: ${{ inputs.preview_commit }}
+      PLANNED_COMMIT: ${{ needs.plan.outputs.commit }}
+      PLANNED_CHANGED: ${{ needs.plan.outputs.changed }}
+      PREVIOUS_TAG: ${{ needs.plan.outputs.base_tag }}
+      GOTOOLCHAIN: go1.26.12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: next
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the exact previewed source
+        shell: bash
+        run: |
+          test "$PLANNED_COMMIT" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$PLANNED_COMMIT"
+          test "$PLANNED_CHANGED" = true
+          if [[ -n "$PREVIEW_COMMIT" || -n "$PREVIEW_VERSION" ]]; then
+            [[ "$PREVIEW_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid or missing preview commit'; exit 1; }
+            test "$PREVIEW_COMMIT" = "$PLANNED_COMMIT"
+            test "$PREVIEW_VERSION" = "$VERSION"
+          fi
+      - run: test "$(go env GOVERSION)" = go1.26.12
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the native CLI against the frozen suites
+        shell: bash
+        run: |
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
+          test "$("$RUNNER_TEMP/contractual" --version)" = "$(cat version/VERSION)"
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual-testbridge" ./test-harness/bridge
+          CONTRACTUAL_NATIVE_CLI="$RUNNER_TEMP/contractual" \
+          CONTRACTUAL_NATIVE_TEST_BRIDGE="$RUNNER_TEMP/contractual-testbridge" \
+          node test-harness/run.mjs all
+      - name: Push the approved version branch
+        id: branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          branch="chore/native-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$branch"
+          printf '%s\n' "$VERSION" > version/VERSION
+          {
+            printf '# Contractual %s\n\n' "$VERSION"
+            if [[ -n "${RELEASE_NOTES//[[:space:]]/}" ]]; then
+              printf '%s\n\n' "$RELEASE_NOTES"
+            fi
+            echo '## Changes'
+            echo
+            commits=$(git log --no-merges --format=%H "$PREVIOUS_TAG..$PLANNED_COMMIT")
+            if [[ -n "$commits" ]]; then
+              while IFS= read -r sha; do
+                git show --no-patch --format='- %s (%h)' "$sha"
+                trailers=$(git show --no-patch --format=%B "$sha" | sed 's/^BREAKING CHANGE:/BREAKING-CHANGE:/' | git interpret-trailers --parse --unfold)
+                while IFS= read -r trailer; do
+                  if [[ "$trailer" == BREAKING-CHANGE:* ]]; then
+                    printf '  - **Breaking change:**%s\n' "${trailer#BREAKING-CHANGE:}"
+                  fi
+                done <<< "$trailers"
+              done <<< "$commits"
+            else
+              echo '- Graduate the existing prerelease to stable.'
+            fi
+            echo
+            printf '[Full changelog](https://github.com/%s/compare/%s...%s)\n' "$GITHUB_REPOSITORY" "$PREVIOUS_TAG" "$PLANNED_COMMIT"
+          } > version/RELEASE_NOTES.md
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add version/VERSION version/RELEASE_NOTES.md
+          git -c core.hooksPath=/dev/null commit -m "chore: prepare native release v$VERSION"
+          git -c push.followTags=false -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "Approved version branch: [$branch](https://github.com/$GITHUB_REPOSITORY/compare/next...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the version PR or report the maintainer fallback
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: ${{ steps.branch.outputs.branch }}
+        run: |
+          title="chore: prepare native release v$VERSION"
+          body='Review the calculated version and generated changelog. Merging this PR starts protected tag signing. Approve that deployment only for the exact reviewed version, then manually run Publish Native Release on the verified signed tag.'
+          errors="$RUNNER_TEMP/native-release-pr-error.log"
+          if url=$(gh pr create --base next --head "$RELEASE_BRANCH" --title "$title" --body "$body" 2> "$errors"); then
+            echo "Version PR: $url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            cat "$errors" >&2
+            if grep -Fqi 'GitHub Actions is not permitted to create or approve pull requests' "$errors"; then
+              echo 'GitHub organization policy blocks workflow-created PRs. A maintainer must open the version PR from the approved branch above, targeting next, and obtain normal CI and review.' >> "$GITHUB_STEP_SUMMARY"
+              echo "PR title: $title" >> "$GITHUB_STEP_SUMMARY"
+            else
+              exit "$status"
+            fi
+          fi

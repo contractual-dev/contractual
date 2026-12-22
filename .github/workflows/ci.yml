@@ -1,7 +1,7 @@
 name: Continuous Integration
 on:
   pull_request:
-    branches: [next]
+    branches: [next, 'feat/go-*']
   push:
     branches: [next]
 permissions:
@@ -10,34 +10,285 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  verify:
-    name: Verify (Node ${{ matrix.node }})
+  native:
+    name: Verify (Go)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24, 26]
+    env:
+      GOTOOLCHAIN: go1.26.12
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select the reviewed Go toolchain
+        run: |
+          test "$(go env GOVERSION)" = go1.26.12
+          go version
+      - name: Check Go formatting
+        run: |
+          gofmt="$(go env GOROOT)/bin/gofmt"
+          unformatted=$(git ls-files -z -- '*.go' | xargs -0 -r "$gofmt" -l)
+          if [[ -n "$unformatted" ]]; then
+            printf 'Run gofmt on these files:\n%s\n' "$unformatted"
+            exit 1
+          fi
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  frozen-e2e:
+    name: Frozen E2E suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the active E2E suite and fixtures to match the rewrite baseline
+        run: |
+          git diff --exit-code --no-ext-diff --no-renames \
+            9690dd2a5dd8680e692f1999afa134aae40756de HEAD -- \
+            tests/e2e tests/fixtures vitest.config.e2e.ts
+          test -z "$(git ls-files -- e2e)"
+  native-parity:
+    name: Native frozen unit and E2E parity
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: go1.26.12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
           version: 9.15.4
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm test:e2e
+      - name: Build the shipping CLI and test-only bridge
+        shell: bash
+        run: |
+          test "$(go env GOVERSION)" = go1.26.12
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
+          actual_version=$("$RUNNER_TEMP/contractual" --version)
+          expected_version=$(cat version/VERSION)
+          test "$actual_version" = "$expected_version"
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual-testbridge" ./test-harness/bridge
+          echo "CONTRACTUAL_NATIVE_CLI=$RUNNER_TEMP/contractual" >> "$GITHUB_ENV"
+          echo "CONTRACTUAL_NATIVE_TEST_BRIDGE=$RUNNER_TEMP/contractual-testbridge" >> "$GITHUB_ENV"
+      - run: node test-harness/run.mjs all
+  native-package:
+    uses: ./.github/workflows/native-package.yml
+    with:
+      commit: ${{ github.sha }}
+      snapshot: true
+      artifact: native-ci-release-${{ github.run_attempt }}
+  native-smoke:
+    needs: native-package
+    uses: ./.github/workflows/native-artifact-smoke.yml
+    with:
+      artifact: ${{ needs.native-package.outputs.artifact }}
+      version: ${{ needs.native-package.outputs.version }}
+      commit: ${{ needs.native-package.outputs.commit }}
+  native-homebrew-fixture:
+    name: Render Homebrew snapshot formulae
+    needs: native-package
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact: native-homebrew-fixture-${{ github.run_attempt }}
+    env:
+      GOTOOLCHAIN: go1.26.12
+      SNAPSHOT_VERSION: ${{ needs.native-package.outputs.version }}
+      APPROVED_COMMIT: ${{ needs.native-package.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.native-package.outputs.artifact }}
+          path: ${{ runner.temp }}/homebrew-snapshot
+      - name: Render formulae from the actual packaged snapshot checksums
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
+          test "$(go env GOVERSION)" = go1.26.12
+          archive_dir="$RUNNER_TEMP/homebrew-snapshot"
+          (cd "$archive_dir" && shasum -a 256 -c checksums.txt)
+          fixture_version=${SNAPSHOT_VERSION%%-SNAPSHOT-*}
+          test "$fixture_version" != "$SNAPSHOT_VERSION"
+          prefix="contractual_${SNAPSHOT_VERSION}_"
+          fixture_checksums="$RUNNER_TEMP/homebrew-fixture-checksums.txt"
+          while read -r digest name; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$name" == "$prefix"* ]]
+            printf '%s  contractual_%s_%s\n' "$digest" "$fixture_version" "${name#"$prefix"}"
+          done < "$archive_dir/checksums.txt" > "$fixture_checksums"
+          rendered="$RUNNER_TEMP/homebrew-fixture"
+          go run -mod=readonly ./cmd/contractual-distribution promote \
+            --manifest "$RUNNER_TEMP/nonexistent-homebrew-manifest.tsv" \
+            --checksums "$fixture_checksums" --version "$fixture_version" \
+            --commit "$APPROVED_COMMIT" --output "$rendered"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-homebrew-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homebrew-fixture/Formula/*.rb
+          if-no-files-found: error
+          retention-days: 7
+  native-homebrew:
+    name: Homebrew snapshot (${{ matrix.os }} ${{ matrix.arch }})
+    needs: [native-package, native-homebrew-fixture]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            os: darwin
+            arch: amd64
+          - runner: macos-15
+            os: darwin
+            arch: arm64
+          - runner: ubuntu-24.04
+            os: linux
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            os: linux
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      SNAPSHOT_VERSION: ${{ needs.native-package.outputs.version }}
+      TARGET_OS: ${{ matrix.os }}
+      TARGET_ARCH: ${{ matrix.arch }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_AUTOREMOVE: '1'
+      HOMEBREW_DEVELOPER: '1'
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.native-package.outputs.artifact }}
+          path: ${{ runner.temp }}/homebrew-snapshot
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.native-homebrew-fixture.outputs.artifact }}
+          path: ${{ runner.temp }}/homebrew-fixture/Formula
+      - name: Adapt the rendered formulae to the local snapshot files
+        shell: bash
+        run: |
+          case "$(uname -s):$(uname -m):$TARGET_OS:$TARGET_ARCH" in
+            Darwin:x86_64:darwin:amd64|Darwin:arm64:darwin:arm64|Linux:x86_64:linux:amd64|Linux:aarch64:linux:arm64) ;;
+            *) echo '::error::Unexpected Homebrew fixture runner OS or architecture'; exit 1 ;;
+          esac
+          (cd "$RUNNER_TEMP/homebrew-snapshot" && shasum -a 256 -c checksums.txt)
+          fixture_version=${SNAPSHOT_VERSION%%-SNAPSHOT-*}
+          test "$fixture_version" != "$SNAPSHOT_VERSION"
+          rendered="$RUNNER_TEMP/homebrew-fixture"
+          # Keep the production generator's release validation intact. Only this
+          # temporary formula adapts its version and URLs to the CI snapshots.
+          FIXTURE_VERSION="$fixture_version" python3 - <<'PYFIXTURE'
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          base = os.environ["FIXTURE_VERSION"]
+          snapshot = os.environ["SNAPSHOT_VERSION"]
+          formulae = root / "homebrew-fixture" / "Formula"
+          for formula in sorted(formulae.glob("contractual*.rb")):
+              source = formula.read_text()
+              version = f'  version "{base}"'
+              assert source.count(version) == 1
+              source = source.replace(version, f'  version "{snapshot}"')
+              for target_os in ("darwin", "linux"):
+                  for arch in ("amd64", "arm64"):
+                      original = f"https://github.com/contractual-dev/contractual/releases/download/v{base}/contractual_{base}_{target_os}_{arch}.tar.gz"
+                      archive = root / "homebrew-snapshot" / f"contractual_{snapshot}_{target_os}_{arch}.tar.gz"
+                      assert archive.is_file()
+                      assert source.count(original) == 1
+                      source = source.replace(original, archive.as_uri())
+              formula.write_text(source)
+          assert (formulae / "contractual.rb").is_file()
+          PYFIXTURE
+          git init --initial-branch=main "$rendered"
+          git -C "$rendered" add Formula
+          git -C "$rendered" -c user.name='Contractual CI' -c user.email='ci@example.invalid' \
+            -c core.hooksPath=/dev/null commit -m 'test: install generated snapshot formulae locally'
+      - name: Install, test and uninstall the local formulae
+        shell: bash
+        run: |
+          export HOMEBREW_CACHE="$RUNNER_TEMP/homebrew-fixture-cache"
+          if [[ "$TARGET_OS" == linux ]]; then
+            brew=/home/linuxbrew/.linuxbrew/bin/brew
+          else
+            brew=$(command -v brew)
+          fi
+          test -x "$brew"
+          "$brew" --version
+          installed=$("$brew" list --formula --versions)
+          if grep -Eq '^contractual(-beta)?[[:space:]]' <<< "$installed"; then
+            echo '::error::A Contractual formula is already installed on this runner.'
+            exit 1
+          fi
+          tap="contractual-ci/snapshot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          rendered="$RUNNER_TEMP/homebrew-fixture"
+          archive="$RUNNER_TEMP/homebrew-snapshot/contractual_${SNAPSHOT_VERSION}_${TARGET_OS}_${TARGET_ARCH}.tar.gz"
+          expected="$RUNNER_TEMP/homebrew-fixture-expected"
+          mkdir -p "$expected"
+          tar -xzf "$archive" -C "$expected" contractual
+          test -x "$expected/contractual"
+          current=''
+          tapped=false
+          cleanup() {
+            if [[ -n "$current" ]]; then "$brew" uninstall --force "$current" || true; fi
+            if [[ "$tapped" == true ]]; then "$brew" untap "$tap" || true; fi
+          }
+          trap cleanup EXIT
+          "$brew" tap "$tap" "$rendered"
+          tapped=true
+          for path in "$rendered"/Formula/contractual*.rb; do
+            name=$(basename "$path" .rb)
+            current="$tap/$name"
+            "$brew" install --skip-link "$current"
+            cellar=$("$brew" --cellar "$current")
+            binary="$cellar/$SNAPSHOT_VERSION/bin/contractual"
+            test -x "$binary"
+            cmp "$expected/contractual" "$binary"
+            test "$("$binary" --version)" = "$SNAPSHOT_VERSION"
+            "$brew" test --force "$current"
+            cmp "$expected/contractual" "$binary"
+            shasum -a 256 "$binary"
+            "$brew" uninstall "$current"
+            test ! -e "$binary"
+            current=''
+          done
+          "$brew" untap "$tap"
+          tapped=false
   ci:
     name: CI
     if: always()
-    needs: [verify]
+    needs: [native, frozen-e2e, native-parity, native-package, native-smoke, native-homebrew-fixture, native-homebrew]
     runs-on: ubuntu-latest
     steps:
       - name: Require every verification job
         env:
-          RESULT: ${{ needs.verify.result }}
-        run: test "$RESULT" = success
+          GO_RESULT: ${{ needs.native.result }}
+          FROZEN_E2E_RESULT: ${{ needs.frozen-e2e.result }}
+          NATIVE_PARITY_RESULT: ${{ needs.native-parity.result }}
+          NATIVE_PACKAGE_RESULT: ${{ needs.native-package.result }}
+          NATIVE_SMOKE_RESULT: ${{ needs.native-smoke.result }}
+          NATIVE_HOMEBREW_FIXTURE_RESULT: ${{ needs.native-homebrew-fixture.result }}
+          NATIVE_HOMEBREW_RESULT: ${{ needs.native-homebrew.result }}
+        run: |
+          test "$GO_RESULT" = success
+          test "$FROZEN_E2E_RESULT" = success
+          test "$NATIVE_PARITY_RESULT" = success
+          test "$NATIVE_PACKAGE_RESULT" = success
+          test "$NATIVE_SMOKE_RESULT" = success
+          test "$NATIVE_HOMEBREW_FIXTURE_RESULT" = success
+          test "$NATIVE_HOMEBREW_RESULT" = success

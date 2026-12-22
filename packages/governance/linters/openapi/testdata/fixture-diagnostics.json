@@ -1,0 +1,1010 @@
+{
+  "circular-refs-base.yaml": [
+    {
+      "rule": "no-empty-servers",
+      "severity": "error",
+      "path": "#/openapi",
+      "message": "Servers must be present."
+    },
+    {
+      "rule": "info-license",
+      "severity": "warning",
+      "path": "#/info",
+      "message": "Info object should contain `license` field."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1categories/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1nodes/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1categories/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1nodes/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "circular-refs-breaking.yaml": [
+    {
+      "rule": "no-empty-servers",
+      "severity": "error",
+      "path": "#/openapi",
+      "message": "Servers must be present."
+    },
+    {
+      "rule": "info-license",
+      "severity": "warning",
+      "path": "#/info",
+      "message": "Info object should contain `license` field."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1categories/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1nodes/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1categories/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1nodes/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-31-base.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets~1{petId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-31-breaking-endpoint-removed.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-31-breaking-required-param.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets~1{petId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-31-breaking-type-narrowed.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets~1{petId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-31-description-changed.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets~1{petId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-31-nonbreaking-optional-param.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets~1{petId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-31-nonbreaking-type-widened.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pets/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pets~1{petId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-base.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1store~1inventory/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1createWithList/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1logout/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/Pet",
+      "message": "Component: \"Pet\" is never used."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/UserArray",
+      "message": "Component: \"UserArray\" is never used."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1createWithList/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1login/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1logout/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/put",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-breaking-endpoint-removed.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1store~1inventory/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1createWithList/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1logout/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/Pet",
+      "message": "Component: \"Pet\" is never used."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/UserArray",
+      "message": "Component: \"UserArray\" is never used."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1createWithList/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1login/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1logout/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/put",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-breaking-type-changed.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1store~1inventory/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1createWithList/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1logout/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/Pet",
+      "message": "Component: \"Pet\" is never used."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/UserArray",
+      "message": "Component: \"UserArray\" is never used."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1createWithList/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1login/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1logout/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/put",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-identical.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1store~1inventory/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1createWithList/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1logout/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/Pet",
+      "message": "Component: \"Pet\" is never used."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/UserArray",
+      "message": "Component: \"UserArray\" is never used."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1createWithList/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1login/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1logout/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/put",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-nonbreaking-description.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1store~1inventory/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1createWithList/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1logout/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/Pet",
+      "message": "Component: \"Pet\" is never used."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/UserArray",
+      "message": "Component: \"UserArray\" is never used."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1createWithList/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1login/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1logout/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/put",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "petstore-nonbreaking-endpoint-added.yaml": [
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1pet~1health/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1store~1inventory/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1createWithList/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1user~1logout/get/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/Pet",
+      "message": "Component: \"Pet\" is never used."
+    },
+    {
+      "rule": "no-unused-components",
+      "severity": "warning",
+      "path": "#/components/requestBodies/UserArray",
+      "message": "Component: \"UserArray\" is never used."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1pet~1health/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1store~1order~1{orderId}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1createWithList/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1login/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1logout/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/get",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/put",
+      "message": "Every operation should have security defined on it or on the root level."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1user~1{username}/delete",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "request-goals-optional.yaml": [
+    {
+      "rule": "no-empty-servers",
+      "severity": "error",
+      "path": "#/openapi",
+      "message": "Servers must be present."
+    },
+    {
+      "rule": "info-license",
+      "severity": "warning",
+      "path": "#/info",
+      "message": "Info object should contain `license` field."
+    },
+    {
+      "rule": "operation-operationId",
+      "severity": "warning",
+      "path": "#/paths/~1agents/post/operationId",
+      "message": "Operation object should contain `operationId` field."
+    },
+    {
+      "rule": "operation-summary",
+      "severity": "error",
+      "path": "#/paths/~1agents/post/summary",
+      "message": "Operation object should contain `summary` field."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1agents/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1agents/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "required-properties-base.yaml": [
+    {
+      "rule": "no-empty-servers",
+      "severity": "error",
+      "path": "#/openapi",
+      "message": "Servers must be present."
+    },
+    {
+      "rule": "info-license",
+      "severity": "warning",
+      "path": "#/info",
+      "message": "Info object should contain `license` field."
+    },
+    {
+      "rule": "operation-operationId",
+      "severity": "warning",
+      "path": "#/paths/~1agents/post/operationId",
+      "message": "Operation object should contain `operationId` field."
+    },
+    {
+      "rule": "operation-summary",
+      "severity": "error",
+      "path": "#/paths/~1agents/post/summary",
+      "message": "Operation object should contain `summary` field."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1agents/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1agents/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ],
+  "response-goals-optional.yaml": [
+    {
+      "rule": "no-empty-servers",
+      "severity": "error",
+      "path": "#/openapi",
+      "message": "Servers must be present."
+    },
+    {
+      "rule": "info-license",
+      "severity": "warning",
+      "path": "#/info",
+      "message": "Info object should contain `license` field."
+    },
+    {
+      "rule": "operation-operationId",
+      "severity": "warning",
+      "path": "#/paths/~1agents/post/operationId",
+      "message": "Operation object should contain `operationId` field."
+    },
+    {
+      "rule": "operation-summary",
+      "severity": "error",
+      "path": "#/paths/~1agents/post/summary",
+      "message": "Operation object should contain `summary` field."
+    },
+    {
+      "rule": "operation-4xx-response",
+      "severity": "warning",
+      "path": "#/paths/~1agents/post/responses",
+      "message": "Operation must have at least one `4XX` response."
+    },
+    {
+      "rule": "security-defined",
+      "severity": "error",
+      "path": "#/paths/~1agents/post",
+      "message": "Every operation should have security defined on it or on the root level."
+    }
+  ]
+}

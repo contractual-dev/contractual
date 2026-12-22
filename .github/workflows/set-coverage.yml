@@ -7,22 +7,17 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: go1.26.12
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 9.15.4
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm exec vitest run --coverage
+      - run: test "$(go env GOVERSION)" = go1.26.12
+      - run: go test -coverpkg=./cmd/...,./packages/...,./version -coverprofile="$RUNNER_TEMP/coverage.out" ./...
       - name: Upload report to Codecov
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
-          files: coverage/cobertura-coverage.xml
+          files: ${{ runner.temp }}/coverage.out

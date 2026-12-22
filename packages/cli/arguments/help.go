@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package arguments
+
+// Help returns the CLI help text for a registered command path.
+func Help(command string) string { return helpText[command] }
+
+// Keep the current command usage, flag spelling and wrapping stable.
+var helpText = map[string]string{
+	"": `Usage: contractual [options] [command]
+
+Schema contract lifecycle orchestrator
+
+Options:
+  -V, --version       output the version number
+  -h, --help          display help for command
+
+Commands:
+  init [options]      Initialize Contractual in this repository
+  contract            Manage contracts
+  lint [options]      Lint all configured contracts
+  diff [options]      Show all changes between current specs and last versioned
+                      snapshots
+  breaking [options]  Detect breaking changes against last snapshot
+  changeset           Create changeset from detected changes
+  version [options]   Consume changesets and bump versions
+  pre                 Manage pre-release versions
+  status              Show current versions and pending changesets
+  help [command]      display help for command
+`,
+	"init": `Usage: contractual init [options]
+
+Initialize Contractual in this repository
+
+Options:
+  -V, --initial-version <version>  Initial version for contracts
+  --versioning <mode>              Versioning mode: independent, fixed
+  -y, --yes                        Skip prompts and use defaults
+  --force                          Reinitialize existing project
+  -h, --help                       display help for command
+`,
+	"contract": `Usage: contractual contract [options] [command]
+
+Manage contracts
+
+Options:
+  -h, --help             display help for command
+
+Commands:
+  add [options]          Add a new contract to the configuration
+  list [options] [name]  List contracts (optionally filter by name)
+  help [command]         display help for command
+`,
+	"contract add": `Usage: contractual contract add [options]
+
+Add a new contract to the configuration
+
+Options:
+  -n, --name <name>            Contract name
+  -t, --type <type>            Contract type: openapi, asyncapi, json-schema,
+                               odcs
+  -p, --path <path>            Path to spec file
+  --initial-version <version>  Initial version (default: 0.0.0)
+  --skip-validation            Skip spec validation
+  -y, --yes                    Skip prompts and use defaults
+  -h, --help                   display help for command
+`,
+	"contract list": `Usage: contractual contract list [options] [name]
+
+List contracts (optionally filter by name)
+
+Options:
+  --json      Output as JSON
+  -h, --help  display help for command
+`,
+	"lint": `Usage: contractual lint [options]
+
+Lint all configured contracts
+
+Options:
+  -c, --contract <name>  Lint specific contract
+  --format <format>      Output format: text, json (default: "text")
+  --fail-on-warn         Exit 1 on warnings
+  -h, --help             display help for command
+`,
+	"diff": `Usage: contractual diff [options]
+
+Show all changes between current specs and last versioned snapshots
+
+Options:
+  -c, --contract <name>  Diff specific contract
+  --format <format>      Output format: text, json (default: "text")
+  --severity <level>     Filter: all, breaking, non-breaking, patch (default:
+                         "all")
+  --verbose              Show JSON Pointer paths for each change
+  -h, --help             display help for command
+`,
+	"breaking": `Usage: contractual breaking [options]
+
+Detect breaking changes against last snapshot
+
+Options:
+  -c, --contract <name>  Check specific contract
+  --format <format>      Output format: text, json (default: "text")
+  --fail-on <level>      Exit 1 on: breaking, non-breaking, any (default:
+                         "breaking")
+  -h, --help             display help for command
+`,
+	"changeset": `Usage: contractual changeset [options]
+
+Create changeset from detected changes
+
+Options:
+  -h, --help  display help for command
+`,
+	"version": `Usage: contractual version [options]
+
+Consume changesets and bump versions
+
+Options:
+  -y, --yes          Skip confirmation prompt
+  --dry-run          Preview without applying
+  --json             Output JSON (implies --yes)
+  --no-sync-version  Skip updating version field inside spec files
+  -h, --help         display help for command
+`,
+	"pre": `Usage: contractual pre [options] [command]
+
+Manage pre-release versions
+
+Options:
+  -h, --help      display help for command
+
+Commands:
+  enter <tag>     Enter pre-release mode (e.g., alpha, beta, rc)
+  exit            Exit pre-release mode
+  status          Show pre-release status
+  help [command]  display help for command
+`,
+	"pre enter": `Usage: contractual pre enter [options] <tag>
+
+Enter pre-release mode (e.g., alpha, beta, rc)
+
+Options:
+  -h, --help  display help for command
+`,
+	"pre exit": `Usage: contractual pre exit [options]
+
+Exit pre-release mode
+
+Options:
+  -h, --help  display help for command
+`,
+	"pre status": `Usage: contractual pre status [options]
+
+Show pre-release status
+
+Options:
+  -h, --help  display help for command
+`,
+	"status": `Usage: contractual status [options]
+
+Show current versions and pending changesets
+
+Options:
+  -h, --help  display help for command
+`,
+}

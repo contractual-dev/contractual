@@ -1,111 +1,174 @@
-<p align="center">
-  <img width="100" src="logo.png" alt="Contractual" />
-</p>
+<p align="center"><img width="72" src="logo.png" alt="" /></p>
 
-<h1 align="center">Contractual</h1>
+# Contractual
 
-<p align="center">
-Schema contract lifecycle for OpenAPI and JSON Schema
-<br />
-Linting • Breaking change detection • Versioning • Release automation
-</p>
+**Catch breaking changes in OpenAPI and JSON Schema before merge. Version and release each contract independently.**
 
-<div align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license" /></a>
-  <a href="https://github.com/codotech/contractual/blob/next/CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome" /></a>
-  <a href="https://npmjs.org/package/@contractual/cli"><img src="https://img.shields.io/npm/dm/@contractual/cli.svg?label=%40contractual%2Fcli" alt="npm downloads" /></a>
-</div>
+Contractual is an open-source schema lifecycle manager. Its CLI and GitHub Action compare schemas with reviewed snapshots, suggest version bumps and generate changelogs.
 
-<h3 align="center">
-  <a href="https://contractual.dev">Docs</a>
-  <span>&nbsp;&nbsp;•&nbsp;&nbsp;</span>
-  <a href="https://contractual.dev/getting-started/quickstart">Quickstart</a>
-  <span>&nbsp;&nbsp;•&nbsp;&nbsp;</span>
-  <a href="https://contractual.dev/breaking/overview">Breaking Detection</a>
-  <span>&nbsp;&nbsp;•&nbsp;&nbsp;</span>
-  <a href="https://contractual.dev/github-action/setup">GitHub Action</a>
-</h3>
+[Getting started](#getting-started) · [GitHub Actions](#github-actions) · [Documentation](https://contractual.dev/) · [Roadmap](ROADMAP.md)
 
-<p align="center">
-<strong>Supported Formats:</strong> <a href="https://www.openapis.org/">OpenAPI</a>, <a href="https://json-schema.org/">JSON Schema</a>
-</p>
+## Your tests pass. What about the client that already shipped?
 
-## Features
+A coding agent updates the Orders handler, its tests and the OpenAPI document together. All tests pass. In the `201` response to `POST /orders`, one field becomes optional.
 
-- **Structural Breaking Change Detection** - Compares specs against versioned snapshots using structural diffing, not string comparison. Catches removed fields, type changes, and endpoint deletions.
+```diff
+- required: [id, items]
++ required: [id]
+```
 
-- **Automated Versioning** - Changesets declare bump levels (major/minor/patch). `contractual version` consumes them, bumps versions, updates snapshots, and generates changelogs.
+The schema still passes lint. It now allows `{"id":"o-123"}`. The deployed Checkout client throws when it reads `order.items.length`.
 
-- **CI Integration** - GitHub Action posts diff tables on PRs, auto-generates changesets, and opens Version PRs for release automation.
-
-- **Format Agnostic** - Works with OpenAPI and JSON Schema. Custom linters and differs can be configured per contract.
-
-## Quick Example
-
-### Detect changes
-
-```bash
+```console
 $ contractual diff
-
-orders-api: 3 changes (2 breaking, 1 non-breaking) — suggested bump: major
-
-  BREAKING     Removed endpoint GET /orders/{id}/details
-  BREAKING     Changed type of field 'amount': string → number
-  non-breaking Added optional field 'tracking_url'
+orders: 1 change(s) (1 breaking) — suggested bump: major
 ```
 
-### Generate a changeset
+[Try the Checkout client](https://contractual.dev/#verification) · [Run the full Orders example](https://contractual.dev/getting-started/quickstart/)
 
-```bash
-$ contractual changeset
+## Getting started
 
-? Bump type for orders-api: major
-? Summary: Remove deprecated endpoint, change amount type
+The native CLI is a standalone executable. Check the [installation page](https://contractual.dev/getting-started/installation/) for the promoted release and platform availability. Once a native release is promoted, install it using Homebrew on macOS:
 
-Wrote .contractual/changesets/fuzzy-lion-dances.md
+```sh
+brew install contractual-dev/tap/contractual
 ```
 
-### Bump versions
+On Linux, use the shell installer:
 
-```bash
-$ contractual version
-
-orders-api  1.4.2 → 2.0.0 (major)
-
-Updated .contractual/versions.json
-Updated CHANGELOG.md
+```sh
+curl -fsSL https://contractual.dev/install.sh | sh
 ```
 
-## Installation
+[Direct downloads and verification](version/README.md) cover macOS, Linux and Windows, including version pinning and upgrading. The same CLI commands work on every platform. No language runtime or package manager is required to run the binary.
 
-Beta releases are currently available under the npm `beta` tag. There is no stable release yet. Built-in linting and diffing support OpenAPI and JSON Schema; AsyncAPI and ODCS require custom engines. AI, fixed versioning, and generation hooks are planned. See [release scope](RELEASING.md) and [contributing](CONTRIBUTING.md).
-
-```bash
-npm install -g @contractual/cli@beta
+```sh
+contractual --version
+contractual --help
 ```
 
-Or with other package managers:
+<details>
+<summary>Starting from scratch? Create the Orders example in a new directory.</summary>
 
-```bash
-pnpm add -g @contractual/cli@beta
-yarn global add @contractual/cli@beta
+Save this as `orders.openapi.yaml` in an empty directory.
+
+```yaml
+openapi: 3.1.0
+info:
+  title: Orders
+  version: 1.0.0
+  license: {name: Apache License 2.0, identifier: Apache-2.0}
+servers:
+  - url: https://orders.example.org
+security: []
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      summary: Place an order
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, items]
+                properties:
+                  id: {type: string}
+                  items: {type: array, items: {type: string}}
+        '400':
+          description: Invalid order
 ```
 
-## Getting Started
+</details>
 
-1. **Initialize** - `contractual init` scans for specs and creates `contractual.yaml`
-2. **Lint** - `contractual lint` validates specs
-3. **Detect changes** - `contractual diff` shows all changes classified
-4. **CI gate** - `contractual breaking` fails if breaking changes exist
-5. **Version** - `contractual changeset` + `contractual version` for releases
+Run these commands in a directory containing your OpenAPI or JSON Schema files. Record the accepted version **before** editing. Replace `1.0.0` with your starting version.
 
-[→ Full Quickstart Guide](https://contractual.dev/getting-started/quickstart)
+```sh
+contractual init --yes --initial-version 1.0.0
+contractual contract list
+contractual lint
+```
 
-## Community
+Review the detected contracts. Commit `contractual.yaml` and `.contractual/` alongside the schemas. Each contract has its own snapshot and version, so an API and an event in the same monorepo can ship independently.
 
-- [Documentation](https://contractual.dev)
-- [GitHub Issues](https://github.com/codotech/contractual/issues)
+Edit the schema. For Orders, replace `required: [id, items]` with `required: [id]`. Keep the `items` property.
+
+```sh
+contractual lint
+contractual diff
+contractual breaking
+```
+
+For this edit, `contractual breaking` exits with code `1`. Restore the requirement to stay compatible. For an intentional change, create a changeset, add migration notes to the generated Markdown file and preview the release.
+
+```sh
+contractual changeset
+contractual version --dry-run
+```
+
+For Orders, the proposed version is `2.0.0`. The dry run leaves the snapshot and version unchanged.
+
+[Check an event payload with JSON Schema](https://contractual.dev/recipes/json-schema-events/) · [Manage multiple contracts](https://contractual.dev/recipes/monorepo/)
+
+## GitHub Actions
+
+The [check and release workflows](https://contractual.dev/github-action/setup/) separate the schema change from the release decision. These screenshots show an earlier version of the Action in the public Petstore repository.
+
+### 1. Review the schema change
+
+[Petstore PR #2](https://github.com/contractual-dev/example-openapi/pull/2#issuecomment-4146911118) removed `GET /pets/{petId}`. The document passed lint. The Action flagged the removed path and suggested a major release.
+
+<p align="center">
+  <a href="https://github.com/contractual-dev/example-openapi/pull/2#issuecomment-4146911118"><img src="docs/images/petstore-check.jpg" width="680" alt="Petstore passes lint. The PR report flags the removed /pets/{petId} path as breaking and recommends a major version bump." /></a>
+</p>
+
+A changeset records the release decision and migration notes. The Action can create a missing changeset on a writable branch in the same repository. A changeset alone won't turn a failed compatibility check green.
+
+### 2. Review the release
+
+After the change merged, Contractual opened [Version Contracts PR #3](https://github.com/contractual-dev/example-openapi/pull/3). It proposed `1.1.0 → 2.0.0` and updated the snapshot and changelog.
+
+<p align="center">
+  <a href="https://github.com/contractual-dev/example-openapi/pull/3"><img src="docs/images/petstore-version.jpg" width="680" alt="Version Contracts proposes a major bump from Petstore 1.1.0 to 2.0.0 for the removed path." /></a>
+</p>
+
+With releases enabled, merging the version PR creates a Git tag and a GitHub Release. [Download `petstore.yaml` from the 2.0.0 release](https://github.com/contractual-dev/example-openapi/releases/tag/petstore%402.0.0).
+
+## Verification in the agentic era
+
+**A versioned contract records what clients could rely on before an agent started editing.** Give the agent that schema and ask for a response the proposed version allows and the previous version rejects.
+
+```sh
+# Give the reviewer a machine-readable diff
+contractual diff --format json
+
+# Check compatibility independently in CI
+contractual breaking
+```
+
+Keep the accepted snapshot unchanged until version review. The check needs no language model. It tells you that Orders may omit `items`. To verify that Checkout fails, run its parser against `{"id":"o-123"}`.
+
+[Review a change made by a coding agent](https://contractual.dev/concepts/coding-agents/)
+
+## Roadmap
+
+We want teams to manage contracts as dependencies. If Checkout uses Orders `1.4.2`, a developer, an agent and CI should all be able to retrieve that exact schema and check a proposed upgrade.
+
+- **Available today** — compare local snapshots and attach schemas to GitHub Releases.
+- **Native delivery** — prebuilt cross-platform binaries, with Homebrew and a shell installer available after release promotion.
+- **Planned** — GitHub Packages, version resolution, contract retrieval for agents and a GitHub App that reports potential impact on declared consumers.
+- **Exploring** — manifests and lockfiles, automated upgrade PRs, additional registry adapters, MCP and agent skills.
+
+[Read the full roadmap](ROADMAP.md)
+
+## Help and contributing
+
+For help, [open an issue](https://github.com/contractual-dev/contractual/issues). If a change looks misclassified, include two small anonymized schemas and the result you expected.
+
+[Meet the contributors](https://github.com/contractual-dev/contractual/graphs/contributors) · [Contributing guide](CONTRIBUTING.md)
 
 ## License
 
-[MIT](LICENSE)
+Contractual is released under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and third-party license notices.
