@@ -6,7 +6,7 @@
 
 Contractual is an open-source schema lifecycle manager. Its CLI and GitHub Action compare schemas with reviewed snapshots, suggest version bumps and generate changelogs.
 
-[Getting started](#getting-started) · [GitHub Actions](#github-actions) · [Documentation](https://contractual.dev/) · [Roadmap](ROADMAP.md)
+[Getting started](#getting-started) · [GitHub Actions](#github-actions) · [Documentation](https://contractual.dev/) · [How we build Contractual](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
 ## Your tests pass. What about the client that already shipped?
 
