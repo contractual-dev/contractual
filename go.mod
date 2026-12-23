@@ -14,7 +14,7 @@ require (
 )
 
 require (
-	github.com/charmbracelet/x/term v0.2.1
+	github.com/charmbracelet/x/term v0.2.2
 	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/text v0.45.0
 )
