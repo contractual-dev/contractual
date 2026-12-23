@@ -64,14 +64,16 @@ var jsonFlag = flagSpec{name: "json"}
 var commands = map[string]commandSpec{
 	"": {
 		flags:    []flagSpec{{name: "version", short: "V"}},
-		children: []string{"init", "contract", "lint", "diff", "breaking", "changeset", "version", "pre", "status"},
+		children: []string{"init", "project", "contract", "lint", "diff", "breaking", "changeset", "version", "pre", "status"},
 	},
 	"init": {flags: []flagSpec{
 		{name: "initial-version", short: "V", argument: "version"},
 		{name: "versioning", argument: "mode"},
 		yesFlag, {name: "force"},
 	}},
-	"contract": {children: []string{"add", "list"}},
+	"project":        {children: []string{"status"}},
+	"project status": {flags: []flagSpec{formatFlag}},
+	"contract":       {children: []string{"add", "list"}},
 	"contract add": {flags: []flagSpec{
 		{name: "name", short: "n", argument: "name"},
 		{name: "type", short: "t", argument: "type"},

@@ -17,6 +17,7 @@ Options:
 
 Commands:
   init [options]      Initialize Contractual in this repository
+  project             Inspect the current project
   contract            Manage contracts
   lint [options]      Lint all configured contracts
   diff [options]      Show all changes between current specs and last versioned
@@ -38,6 +39,25 @@ Options:
   -y, --yes                        Skip prompts and use defaults
   --force                          Reinitialize existing project
   -h, --help                       display help for command
+`,
+	"project": `Usage: contractual project [options] [command]
+
+Inspect the current project
+
+Options:
+  -h, --help        display help for command
+
+Commands:
+  status [options]  Inspect local contracts and service references
+  help [command]    display help for command
+`,
+	"project status": `Usage: contractual project status [options]
+
+Inspect local contracts and service references
+
+Options:
+  --format <format>  Output format: text or json (default: "text")
+  -h, --help         display help for command
 `,
 	"contract": `Usage: contractual contract [options] [command]
 
