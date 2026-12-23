@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The bridge exposes native package calls exclusively to the frozen Vitest suites.
+// The test bridge exposes native package calls to Vitest and Playwright-BDD.
 package main
 
 import (

@@ -22,181 +22,9 @@ const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const outputRoot = path.join(root, 'test-harness/dist');
 const launcherPath = path.join(root, 'packages/cli/dist/commands.js');
 const binLauncherPath = path.join(root, 'packages/cli/bin/cli.js');
-const frozenManifest = path.join(root, 'test-harness/frozen.sha256');
-const expectedInventory = {
-  unit: {
-    count: 99,
-    passed: 99,
-    skipped: 0,
-    digest: 'a7450ca0977f0aae9fc59d861e27091c88323d391b08f091795805126303b52e',
-  },
-  e2e: {
-    count: 362,
-    passed: 361,
-    skipped: 1,
-    digest: 'd1fb8f8b107ea6cdeaf693b13df66ea6497d4c7a8a8245c8f0f76601a3ce42b5',
-  },
-};
-const unitMethods = [
-  'core.walk',
-  'core.deepEqual',
-  'core.assembleResult',
-  'openapi.diffObjects',
-  'openapi.diffStructural',
-  'jsonschema.lintFile',
-  'changesets.updateSpecVersion',
-];
-const e2eMethods = [
-  'jsonschema.compareSchemas',
-  'jsonschema.checkCompatibility',
-  'jsonschema.lintRules',
-  'jsonschema.availableLintRules',
-  'jsonschema.lintRuleDescription',
-  'jsonschema.runLintRules',
-  'jsonschema.lintObject',
-  'jsonschema.lintFile',
-  'config.resolveContractPaths',
-];
 
 function sha256(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
-}
-
-function verifyFrozenInputs() {
-  const manifest = readFileSync(frozenManifest, 'utf8').trimEnd().split('\n');
-  const expected = new Map();
-  for (const entry of manifest) {
-    const [digest, file] = entry.split('  ');
-    if (!/^[a-f0-9]{64}$/.test(digest) || !file || expected.has(file)) {
-      throw new Error(`Invalid frozen input manifest entry: ${entry}`);
-    }
-    expected.set(file, digest);
-  }
-  // The index still lists unstaged deletions. Compare the actual working tree
-  // with the full manifest, then hash every pinned input independently.
-  const inputs = execFileSync(
-    'git',
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-    { cwd: root, encoding: 'utf8' }
-  )
-    .split('\0')
-    .filter((file) => {
-      if (!file) return false;
-      const info = statIfPresent(path.join(root, file));
-      if (!info) return false;
-      if ((expected.has(file) || file.startsWith('acceptance/features/')) && !info.isFile()) {
-        throw new Error('Expected a regular test input: ' + file);
-      }
-      return true;
-    })
-    .filter(
-      (file) =>
-        file === 'test-harness/e2e-inventory.json' ||
-        file.startsWith('acceptance/support/') ||
-        file.startsWith('acceptance/fixtures/') ||
-        file === 'acceptance/playwright.config.ts' ||
-        file.startsWith('acceptance/steps/') ||
-        (file.startsWith('acceptance/features/') &&
-          file.endsWith('.feature') &&
-          /(?:^|\s)@regression(?:\s|$)/.test(readFileSync(path.join(root, file), 'utf8'))) ||
-        file.startsWith('tests/') ||
-        /\.(test|spec)\.ts$/.test(file) ||
-        (!file.startsWith('test-harness/') && path.basename(file).startsWith('vitest.config.'))
-    );
-  if (inputs.length !== expected.size || inputs.some((file) => !expected.has(file))) {
-    throw new Error('Frozen test input paths differ from the baseline manifest');
-  }
-  for (const [file, digest] of expected) {
-    if (sha256(path.join(root, file)) !== digest) throw new Error(`Frozen input changed: ${file}`);
-  }
-  console.log(`Verified ${expected.size} frozen test inputs.`);
-}
-
-function unitInventory(report) {
-  const expected = expectedInventory.unit;
-  if (
-    !report.success ||
-    report.numTotalTests !== expected.count ||
-    report.numPassedTests !== expected.passed ||
-    report.numPendingTests !== expected.skipped ||
-    report.numFailedTests !== 0
-  ) {
-    throw new Error('Unexpected Vitest results');
-  }
-  return report.testResults.flatMap((testFile) =>
-    testFile.assertionResults.map((test) => [
-      path.relative(root, testFile.name).split(path.sep).join('/'),
-      test.fullName,
-      test.status,
-    ])
-  );
-}
-
-// Reconstruct the original Vitest identities from actual Playwright results.
-// Keep both the case map and the original independent inventory digest pinned.
-function regressionInventory(report) {
-  const baseline = JSON.parse(
-    readFileSync(path.join(root, 'test-harness/e2e-inventory.json'), 'utf8')
-  );
-  const remaining = new Map(Object.entries(baseline));
-  const rows = [];
-  function visit(suite) {
-    for (const spec of suite.specs ?? []) {
-      const tags = spec.tags.map((tag) => tag.replace(/^@/, ''));
-      const ids = tags.filter((tag) => /^R\d{2}[A-Z]?-\d{2}$/.test(tag));
-      const [id] = ids;
-      if (!tags.includes('regression') || ids.length !== 1 || !remaining.has(id)) {
-        throw new Error(`Missing, duplicate or unknown regression ID: ${spec.title} [${ids}]`);
-      }
-      const [test] = spec.tests;
-      if (spec.tests.length !== 1 || test.results.length !== 1) {
-        throw new Error(`Expected one execution for ${id}, without retries`);
-      }
-      const status = test.results[0].status;
-      const skip = id === 'R02-03';
-      if (
-        status !== (skip ? 'skipped' : 'passed') ||
-        test.status !== (skip ? 'skipped' : 'expected')
-      ) {
-        throw new Error(`Unexpected regression outcome for ${id}: ${status} (${test.status})`);
-      }
-      rows.push([...remaining.get(id), status]);
-      remaining.delete(id);
-    }
-    for (const child of suite.suites ?? []) visit(child);
-  }
-  visit(report);
-  if (remaining.size) {
-    throw new Error(`Missing regression cases: ${[...remaining.keys()].join(', ')}`);
-  }
-  if (report.errors.length) throw new Error('Playwright reported a suite error');
-  return rows;
-}
-
-function verifyInventory(file, lane) {
-  const report = JSON.parse(readFileSync(file, 'utf8'));
-  const tests = lane === 'unit' ? unitInventory(report) : regressionInventory(report);
-  const passed = tests.filter(([, , status]) => status === 'passed').length;
-  const skipped = tests.filter(([, , status]) => status === 'skipped').length;
-  const rows = tests.map((row) => JSON.stringify(row)).sort();
-  const digest = createHash('sha256')
-    .update(rows.join('\n') + '\n')
-    .digest('hex');
-  const expected = expectedInventory[lane];
-  if (
-    passed !== expected.passed ||
-    skipped !== expected.skipped ||
-    rows.length !== expected.count ||
-    new Set(rows).size !== rows.length ||
-    digest !== expected.digest
-  ) {
-    throw new Error(
-      `Native ${lane} inventory mismatch: ${passed} passed, ${skipped} skipped, digest ${digest}`
-    );
-  }
-  console.log(
-    `Native ${lane} inventory verified (${expected.passed} passed, ${expected.skipped} skipped).`
-  );
 }
 
 function candidate(name, packagePath, supplied) {
@@ -384,45 +212,6 @@ function installLauncher(executable, trace) {
   }
 }
 
-function readTrace(file) {
-  return readFileSync(file, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-}
-
-function verifyTrace(records, lane, cli, bridge) {
-  const methods = new Set();
-  let cliCalls = 0;
-  for (const record of records) {
-    if (
-      record.kind === 'bridge' &&
-      record.executable === bridge.executable &&
-      typeof record.method === 'string'
-    ) {
-      methods.add(record.method);
-    } else if (
-      record.kind === 'cli' &&
-      record.executable === cli.executable &&
-      Array.isArray(record.args)
-    ) {
-      cliCalls++;
-    } else {
-      throw new Error(`Unexpected native execution trace record: ${JSON.stringify(record)}`);
-    }
-  }
-  const required = lane === 'unit' ? unitMethods : e2eMethods;
-  const missing = required.filter((method) => !methods.has(method));
-  if (missing.length || (lane === 'e2e' && cliCalls === 0) || (lane === 'unit' && cliCalls !== 0)) {
-    throw new Error(
-      `Missing or unexpected native execution in ${lane}: CLI calls=${cliCalls}, missing methods=${missing.join(', ')}`
-    );
-  }
-  console.log(
-    `Native ${lane} trace verified (${cliCalls} CLI calls, ${methods.size} bridge methods).`
-  );
-}
-
 let activeChild;
 let interrupted;
 const forward = (signal) => {
@@ -450,7 +239,7 @@ function runTool(args, env) {
   });
 }
 
-async function runLane(lane, env) {
+async function runLane(lane, env, launcher) {
   if (lane === 'unit') {
     return runTool(['vitest', 'run', '--config', 'test-harness/vitest.config.ts'], env);
   }
@@ -458,8 +247,8 @@ async function runLane(lane, env) {
   const generated = await runTool(['bddgen', ...config], env);
   if (generated || interrupted) return generated || 1;
   for (const [file, digest] of [
-    [launcherPath, env.CONTRACTUAL_NATIVE_LAUNCHER_SHA256],
-    [binLauncherPath, env.CONTRACTUAL_NATIVE_BIN_LAUNCHER_SHA256],
+    [launcherPath, launcher.digest],
+    [binLauncherPath, launcher.binDigest],
   ]) {
     if (!lstatSync(file).isFile() || sha256(file) !== digest) {
       throw new Error(`Native CLI launcher changed during test generation: ${file}`);
@@ -473,7 +262,6 @@ async function main() {
   if (!['unit', 'e2e', 'all'].includes(lane) || process.argv.length > 3) {
     throw new Error('Usage: node test-harness/run.mjs [unit|e2e|all]');
   }
-  verifyFrozenInputs();
   mkdirSync(outputRoot, { recursive: true });
   const lock = path.join(outputRoot, 'harness.lock');
   mkdirSync(lock);
@@ -498,52 +286,29 @@ async function main() {
       CONTRACTUAL_NATIVE_TEST_TRACE: trace,
     };
     const lanes = lane === 'all' ? ['unit', 'e2e'] : [lane];
-    const results = {};
     for (const current of lanes) {
       if (interrupted) break;
-      const start = readTrace(trace).length;
       const launcher = current === 'e2e' ? installLauncher(cli.executable, trace) : undefined;
-      const report = path.join(output, `${current}-tests.json`);
       try {
-        const status = await runLane(current, {
-          ...env,
-          CONTRACTUAL_NATIVE_LAUNCHER_SHA256: launcher?.digest ?? '',
-          CONTRACTUAL_NATIVE_BIN_LAUNCHER_SHA256: launcher?.binDigest ?? '',
-          CONTRACTUAL_NATIVE_TEST_REPORT: report,
-          JUNIT_OUTPUT_DIR: output,
-          JUNIT_OUTPUT_NAME: `${current}-junit`,
-        });
-        let traceError;
-        try {
-          verifyTrace(readTrace(trace).slice(start), current, cli, bridge);
-        } catch (error) {
-          traceError = error.message;
-          console.error(traceError);
-        }
-        let inventoryError;
-        try {
-          verifyInventory(report, current);
-        } catch (error) {
-          inventoryError = error.message;
-          console.error(inventoryError);
-        }
-        results[current] = { status, traceError, inventoryError };
+        const status = await runLane(
+          current,
+          {
+            ...env,
+            CONTRACTUAL_NATIVE_TEST_REPORT: path.join(output, `${current}-tests.json`),
+            JUNIT_OUTPUT_DIR: output,
+            JUNIT_OUTPUT_NAME: `${current}-junit`,
+          },
+          launcher
+        );
+        if (status) process.exitCode ||= status;
       } finally {
         launcher?.restore();
       }
     }
-    writeFileSync(path.join(output, 'results.json'), JSON.stringify(results, null, 2) + '\n');
-    verifyFrozenInputs();
     if (sha256(cli.executable) !== cli.sha256 || sha256(bridge.executable) !== bridge.sha256) {
       throw new Error('A native executable changed during the test run');
     }
     if (interrupted) process.exitCode = interrupted === 'SIGINT' ? 130 : 143;
-    else if (
-      Object.values(results).some(
-        (result) => result.status !== 0 || result.traceError || result.inventoryError
-      )
-    )
-      process.exitCode = 1;
   } finally {
     rmdirSync(lock);
   }

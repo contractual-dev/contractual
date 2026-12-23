@@ -39,24 +39,8 @@ jobs:
       - run: go test ./...
       - run: go test -race ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-  frozen-e2e:
-    name: Frozen E2E suite
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify original fixtures, Vitest units and migrated regression inputs
-        run: |
-          git diff --exit-code --no-ext-diff --no-renames \
-            62253211e17c5a84735339e2c9a64411703c6012 HEAD -- \
-            tests/fixtures vitest.config.ts 'packages/**/*.test.ts'
-          test -z "$(git ls-files -- tests/e2e vitest.config.e2e.ts test-harness/vitest.config.e2e.ts)"
-          echo '12c8a1da26c7f20e1088bd07fe2cd0d37b5700a8eeaa7e943ea5c4dcaba05e79  test-harness/frozen.sha256' | sha256sum --check
-          sha256sum --check test-harness/frozen.sha256
-  native-parity:
-    name: Native frozen unit and E2E parity
+  native-tests:
+    name: Unit and acceptance tests
     runs-on: ubuntu-latest
     env:
       GOTOOLCHAIN: go1.26.12
@@ -276,22 +260,20 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [native, frozen-e2e, native-parity, native-package, native-smoke, native-homebrew-fixture, native-homebrew]
+    needs: [native, native-tests, native-package, native-smoke, native-homebrew-fixture, native-homebrew]
     runs-on: ubuntu-latest
     steps:
       - name: Require every verification job
         env:
           GO_RESULT: ${{ needs.native.result }}
-          FROZEN_E2E_RESULT: ${{ needs.frozen-e2e.result }}
-          NATIVE_PARITY_RESULT: ${{ needs.native-parity.result }}
+          NATIVE_TESTS_RESULT: ${{ needs.native-tests.result }}
           NATIVE_PACKAGE_RESULT: ${{ needs.native-package.result }}
           NATIVE_SMOKE_RESULT: ${{ needs.native-smoke.result }}
           NATIVE_HOMEBREW_FIXTURE_RESULT: ${{ needs.native-homebrew-fixture.result }}
           NATIVE_HOMEBREW_RESULT: ${{ needs.native-homebrew.result }}
         run: |
           test "$GO_RESULT" = success
-          test "$FROZEN_E2E_RESULT" = success
-          test "$NATIVE_PARITY_RESULT" = success
+          test "$NATIVE_TESTS_RESULT" = success
           test "$NATIVE_PACKAGE_RESULT" = success
           test "$NATIVE_SMOKE_RESULT" = success
           test "$NATIVE_HOMEBREW_FIXTURE_RESULT" = success

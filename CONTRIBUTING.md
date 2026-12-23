@@ -19,7 +19,7 @@ go test ./...
 go test -race ./...
 ```
 
-CI runs the original Vitest unit tests and Playwright-BDD regressions against the Go CLI and test bridge. Install Node 24 and pnpm 9.15.4 for this test environment.
+CI runs the Vitest unit tests and Playwright-BDD regressions against the Go CLI and test bridge. Install Node 24 and pnpm 9.15.4 for this test environment.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -29,7 +29,9 @@ pnpm test
 pnpm test:e2e
 ```
 
-The test harness compiles the native executables and verifies the frozen inputs and test case inventory. See [the native E2E harness](test-harness/README.md). CI tests the six native distribution archives and performs Go and test-dependency security checks. Normal CI never publishes or tags. Use existing GitHub Actions and native workflow commands, without a separate scripts folder or custom package-verification action.
+Add or update tests and fixtures alongside the behavior they cover. The [native test harness](test-harness/README.md) compiles the CLI and test bridge and runs the suites in your checkout. The lockfile pins the test dependencies.
+
+CI tests the six native distribution archives and performs Go and test-dependency security checks. Normal CI never publishes or tags. Use existing GitHub Actions and native workflow commands, without a separate scripts folder or custom package-verification action.
 
 ## Open a PR to next
 

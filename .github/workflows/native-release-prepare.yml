@@ -76,7 +76,7 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
-      - name: Verify the native CLI against the frozen suites
+      - name: Run unit and acceptance tests against the native CLI
         shell: bash
         run: |
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
