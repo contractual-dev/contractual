@@ -14,7 +14,9 @@
     "test:e2e": "node test-harness/run.mjs e2e"
   },
   "devDependencies": {
+    "@playwright/test": "1.61.1",
     "@types/node": "22.20.4",
+    "playwright-bdd": "10.0.0",
     "typescript": "5.7.3",
     "vite": "7.3.8",
     "vitest": "4.1.12",

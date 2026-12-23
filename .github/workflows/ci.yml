@@ -1,7 +1,7 @@
 name: Continuous Integration
 on:
   pull_request:
-    branches: [next, 'feat/go-*']
+    branches: [next, 'feat/go-*', test/acceptance-features]
   push:
     branches: [next]
 permissions:
@@ -47,12 +47,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require the active E2E suite and fixtures to match the rewrite baseline
+      - name: Verify original fixtures, Vitest units and migrated regression inputs
         run: |
           git diff --exit-code --no-ext-diff --no-renames \
-            9690dd2a5dd8680e692f1999afa134aae40756de HEAD -- \
-            tests/e2e tests/fixtures vitest.config.e2e.ts
-          test -z "$(git ls-files -- e2e)"
+            62253211e17c5a84735339e2c9a64411703c6012 HEAD -- \
+            tests/fixtures vitest.config.ts 'packages/**/*.test.ts'
+          test -z "$(git ls-files -- tests/e2e vitest.config.e2e.ts test-harness/vitest.config.e2e.ts)"
+          echo '12c8a1da26c7f20e1088bd07fe2cd0d37b5700a8eeaa7e943ea5c4dcaba05e79  test-harness/frozen.sha256' | sha256sum --check
+          sha256sum --check test-harness/frozen.sha256
   native-parity:
     name: Native frozen unit and E2E parity
     runs-on: ubuntu-latest

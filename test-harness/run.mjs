@@ -1,4 +1,4 @@
-// Test harness for the frozen Vitest suites. The shipping CLI has no bridge commands.
+// Native Vitest unit and Playwright-BDD regression harness. The shipping CLI has no bridge commands.
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -72,17 +72,38 @@ function verifyFrozenInputs() {
     }
     expected.set(file, digest);
   }
-  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+  // The index still lists unstaged deletions. Compare the actual working tree
+  // with the full manifest, then hash every pinned input independently.
+  const inputs = execFileSync(
+    'git',
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+    { cwd: root, encoding: 'utf8' }
+  )
     .split('\0')
+    .filter((file) => {
+      if (!file) return false;
+      const info = statIfPresent(path.join(root, file));
+      if (!info) return false;
+      if ((expected.has(file) || file.startsWith('acceptance/features/')) && !info.isFile()) {
+        throw new Error('Expected a regular test input: ' + file);
+      }
+      return true;
+    })
     .filter(
       (file) =>
-        file &&
-        !file.startsWith('test-harness/') &&
-        (file.startsWith('tests/') ||
-          /\.(test|spec)\.ts$/.test(file) ||
-          path.basename(file).startsWith('vitest.config.'))
+        file === 'test-harness/e2e-inventory.json' ||
+        file.startsWith('acceptance/support/') ||
+        file.startsWith('acceptance/fixtures/') ||
+        file === 'acceptance/playwright.config.ts' ||
+        file.startsWith('acceptance/steps/') ||
+        (file.startsWith('acceptance/features/') &&
+          file.endsWith('.feature') &&
+          /(?:^|\s)@regression(?:\s|$)/.test(readFileSync(path.join(root, file), 'utf8'))) ||
+        file.startsWith('tests/') ||
+        /\.(test|spec)\.ts$/.test(file) ||
+        (!file.startsWith('test-harness/') && path.basename(file).startsWith('vitest.config.'))
     );
-  if (tracked.length !== expected.size || tracked.some((file) => !expected.has(file))) {
+  if (inputs.length !== expected.size || inputs.some((file) => !expected.has(file))) {
     throw new Error('Frozen test input paths differ from the baseline manifest');
   }
   for (const [file, digest] of expected) {
@@ -91,35 +112,86 @@ function verifyFrozenInputs() {
   console.log(`Verified ${expected.size} frozen test inputs.`);
 }
 
-function verifyInventory(file, lane) {
-  const report = JSON.parse(readFileSync(file, 'utf8'));
-  const rows = report.testResults
-    .flatMap((testFile) =>
-      testFile.assertionResults.map((test) =>
-        JSON.stringify([
-          path.relative(root, testFile.name).split(path.sep).join('/'),
-          test.fullName,
-          test.status,
-        ])
-      )
-    )
-    .sort();
-  const digest = createHash('sha256')
-    .update(rows.join('\n') + '\n')
-    .digest('hex');
-  const expected = expectedInventory[lane];
+function unitInventory(report) {
+  const expected = expectedInventory.unit;
   if (
     !report.success ||
     report.numTotalTests !== expected.count ||
     report.numPassedTests !== expected.passed ||
     report.numPendingTests !== expected.skipped ||
-    report.numFailedTests !== 0 ||
+    report.numFailedTests !== 0
+  ) {
+    throw new Error('Unexpected Vitest results');
+  }
+  return report.testResults.flatMap((testFile) =>
+    testFile.assertionResults.map((test) => [
+      path.relative(root, testFile.name).split(path.sep).join('/'),
+      test.fullName,
+      test.status,
+    ])
+  );
+}
+
+// Reconstruct the original Vitest identities from actual Playwright results.
+// Keep both the case map and the original independent inventory digest pinned.
+function regressionInventory(report) {
+  const baseline = JSON.parse(
+    readFileSync(path.join(root, 'test-harness/e2e-inventory.json'), 'utf8')
+  );
+  const remaining = new Map(Object.entries(baseline));
+  const rows = [];
+  function visit(suite) {
+    for (const spec of suite.specs ?? []) {
+      const tags = spec.tags.map((tag) => tag.replace(/^@/, ''));
+      const ids = tags.filter((tag) => /^R\d{2}[A-Z]?-\d{2}$/.test(tag));
+      const [id] = ids;
+      if (!tags.includes('regression') || ids.length !== 1 || !remaining.has(id)) {
+        throw new Error(`Missing, duplicate or unknown regression ID: ${spec.title} [${ids}]`);
+      }
+      const [test] = spec.tests;
+      if (spec.tests.length !== 1 || test.results.length !== 1) {
+        throw new Error(`Expected one execution for ${id}, without retries`);
+      }
+      const status = test.results[0].status;
+      const skip = id === 'R02-03';
+      if (
+        status !== (skip ? 'skipped' : 'passed') ||
+        test.status !== (skip ? 'skipped' : 'expected')
+      ) {
+        throw new Error(`Unexpected regression outcome for ${id}: ${status} (${test.status})`);
+      }
+      rows.push([...remaining.get(id), status]);
+      remaining.delete(id);
+    }
+    for (const child of suite.suites ?? []) visit(child);
+  }
+  visit(report);
+  if (remaining.size) {
+    throw new Error(`Missing regression cases: ${[...remaining.keys()].join(', ')}`);
+  }
+  if (report.errors.length) throw new Error('Playwright reported a suite error');
+  return rows;
+}
+
+function verifyInventory(file, lane) {
+  const report = JSON.parse(readFileSync(file, 'utf8'));
+  const tests = lane === 'unit' ? unitInventory(report) : regressionInventory(report);
+  const passed = tests.filter(([, , status]) => status === 'passed').length;
+  const skipped = tests.filter(([, , status]) => status === 'skipped').length;
+  const rows = tests.map((row) => JSON.stringify(row)).sort();
+  const digest = createHash('sha256')
+    .update(rows.join('\n') + '\n')
+    .digest('hex');
+  const expected = expectedInventory[lane];
+  if (
+    passed !== expected.passed ||
+    skipped !== expected.skipped ||
     rows.length !== expected.count ||
     new Set(rows).size !== rows.length ||
     digest !== expected.digest
   ) {
     throw new Error(
-      `Native ${lane} inventory mismatch: ${report.numPassedTests} passed, ${report.numPendingTests} skipped, ${report.numFailedTests} failed, digest ${digest}`
+      `Native ${lane} inventory mismatch: ${passed} passed, ${skipped} skipped, digest ${digest}`
     );
   }
   console.log(
@@ -360,12 +432,10 @@ const forward = (signal) => {
 const handlers = new Map(['SIGINT', 'SIGTERM'].map((signal) => [signal, () => forward(signal)]));
 for (const [signal, handler] of handlers) process.on(signal, handler);
 
-function runVitest(lane, env) {
+function runTool(args, env) {
   return new Promise((resolve, reject) => {
-    const config = lane === 'unit' ? 'vitest.config.ts' : 'vitest.config.e2e.ts';
-    // pnpm's Vitest executable uses the pinned workspace installation.
     const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-    const child = spawn(pnpm, ['exec', 'vitest', 'run', '--config', `test-harness/${config}`], {
+    const child = spawn(pnpm, ['exec', ...args], {
       cwd: root,
       stdio: 'inherit',
       env,
@@ -378,6 +448,24 @@ function runVitest(lane, env) {
       resolve(code ?? (signal ? 1 : 0));
     });
   });
+}
+
+async function runLane(lane, env) {
+  if (lane === 'unit') {
+    return runTool(['vitest', 'run', '--config', 'test-harness/vitest.config.ts'], env);
+  }
+  const config = ['--config', 'acceptance/playwright.config.ts'];
+  const generated = await runTool(['bddgen', ...config], env);
+  if (generated || interrupted) return generated || 1;
+  for (const [file, digest] of [
+    [launcherPath, env.CONTRACTUAL_NATIVE_LAUNCHER_SHA256],
+    [binLauncherPath, env.CONTRACTUAL_NATIVE_BIN_LAUNCHER_SHA256],
+  ]) {
+    if (!lstatSync(file).isFile() || sha256(file) !== digest) {
+      throw new Error(`Native CLI launcher changed during test generation: ${file}`);
+    }
+  }
+  return runTool(['playwright', 'test', ...config], env);
 }
 
 async function main() {
@@ -417,7 +505,7 @@ async function main() {
       const launcher = current === 'e2e' ? installLauncher(cli.executable, trace) : undefined;
       const report = path.join(output, `${current}-tests.json`);
       try {
-        const status = await runVitest(current, {
+        const status = await runLane(current, {
           ...env,
           CONTRACTUAL_NATIVE_LAUNCHER_SHA256: launcher?.digest ?? '',
           CONTRACTUAL_NATIVE_BIN_LAUNCHER_SHA256: launcher?.binDigest ?? '',
