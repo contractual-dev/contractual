@@ -1,58 +1,64 @@
 @regression @bridge
-Feature: Compare compound schemas and dependent requirements using Strands
+Feature: Review a change to how a JSON Schema combines constraints
+  The comparison reports the version impact of the change in the direction proposed.
 
-  Scenario Outline: Change <keyword> from <before> to <after>
-    Given a schema whose <keyword> branches have types <before> in that order
-    When I compare it with the same keyword listing <after>
-    Then the version classification is "<classification>"
+  Scenario Outline: Introduce a boolean branch alongside the string and number branches of <choice>
+    Given the published <choice> lists a string schema and a number schema
+    When I compare it with a proposal that appends a boolean schema
+    Then the version classification is "major"
 
     @R14S-30
     Examples:
-      | keyword | before                  | after                   | classification |
-      | anyOf   | string, number          | string, number, boolean | major          |
-
-    @R14S-31
-    Examples:
-      | keyword | before                  | after                   | classification |
-      | anyOf   | string, number, boolean | string, number          | minor          |
+      | choice |
+      | anyOf  |
 
     @R14S-32
     Examples:
-      | keyword | before                  | after                   | classification |
-      | oneOf   | string, number          | string, number, boolean | major          |
+      | choice |
+      | oneOf  |
+
+  Scenario Outline: Withdraw the boolean branch from <choice>
+    Given the published <choice> lists a string schema, a number schema and a boolean schema
+    When I compare it with a proposal that keeps the first two branches
+    Then the version classification is "minor"
+
+    @R14S-31
+    Examples:
+      | choice |
+      | anyOf  |
 
     @R14S-33
     Examples:
-      | keyword | before                  | after                   | classification |
-      | oneOf   | string, number, boolean | string, number          | minor          |
+      | choice |
+      | oneOf  |
 
   @R14S-34
-  Scenario: Add a second allOf member
-    Given an allOf containing one object with string property "a"
-    When I compare it with an allOf that appends an object with numeric property "b"
+  Scenario: Apply a second object schema to every value
+    Given allOf contains one object schema declaring "a" as a string
+    When I compare it with a revision that also applies an object schema declaring "b" as a number
     Then the version classification is "major"
 
   @R14S-35
-  Scenario: Remove the second allOf member
-    Given an allOf containing an object with string property "a" and another with numeric property "b"
-    When I compare it with an allOf containing only the first object
+  Scenario: Stop applying the constraint on the second property
+    Given allOf combines an object schema declaring "a" as a string with another declaring "b" as a number
+    When I compare it with a revision that keeps only the schema for "a"
     Then the version classification is "minor"
 
   @R14S-36
-  Scenario: Change the excluded type
-    Given a schema using "not" to exclude strings
-    When I compare it with a schema using "not" to exclude numbers
+  Scenario: A different set of values would be excluded
+    Given the published schema excludes strings with the "not" keyword
+    When I compare it with a revision that excludes numbers instead
     Then the version classification is "major"
 
   @R14S-37
-  Scenario: Require a billing address for a credit card
-    Given an object with string properties "creditCard" and "billingAddress"
-    When I add dependentRequired so "creditCard" requires "billingAddress" and compare the schemas
+  Scenario: Card payments start requiring an address
+    Given a payment has independent string fields "creditCard" and "billingAddress"
+    When I compare it with a proposal that uses dependentRequired to require "billingAddress" whenever "creditCard" is present
     Then the version classification is "major"
 
   @R14S-38
-  Scenario: Drop the billing address requirement
-    Given an object with string properties "creditCard" and "billingAddress"
-    And dependentRequired makes "billingAddress" mandatory when "creditCard" is present
-    When I remove dependentRequired and compare the schemas
+  Scenario: A client may now provide a card without an address
+    Given a payment has string fields "creditCard" and "billingAddress" linked by dependentRequired
+    And supplying "creditCard" requires "billingAddress"
+    When I compare it with a proposal that drops that dependency and retains both fields
     Then the version classification is "minor"

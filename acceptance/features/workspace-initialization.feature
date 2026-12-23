@@ -1,94 +1,101 @@
 @regression @cli
-Feature: Initialize a legacy project with a shared version file and snapshots
+Feature: Start tracking the contracts already in a repository
 
   @R01-01
-  Scenario: Discover a Petstore API and create the project files
-    Given the Petstore OpenAPI fixture at specs/api.openapi.yaml
-    When I run the legacy CLI with "init"
-    Then initialization succeeds and announces discovery or initialization
-    And contractual.yaml contains one OpenAPI contract whose path includes api.openapi.yaml
-    And .contractual contains changesets, snapshots and versions.json
-    And the first recorded contract has version 0.0.0
+  Scenario: A team sets up Contractual around its existing Petstore API
+    Given the Petstore definition is in specs/api.openapi.yaml
+    When I run "contractual init"
+    Then contractual.yaml lists one OpenAPI contract whose path includes "api.openapi.yaml"
+    And .contractual contains versions.json, changesets and snapshots
+    And the first entry in versions.json starts at 0.0.0
+    And the terminal reports discovery or initialization
 
   @R01-02
-  Scenario: Identify an order schema by its filename
-    Given the base order schema at schemas/order.schema.json
-    When I run the legacy CLI with "init"
-    Then setup succeeds with exactly one JSON Schema contract in contractual.yaml
+  Scenario: A schema file is enough to start tracking orders
+    Given the Order schema is in schemas/order.schema.json
+    When I run "contractual init"
+    Then contractual.yaml lists a single contract of type "json-schema"
 
   @R01-03
-  Scenario: Discover two different formats together
-    Given the Petstore OpenAPI fixture at specs/api.openapi.yaml
-    And the base order schema at schemas/order.schema.json
-    When I run the legacy CLI with "init"
-    Then setup succeeds with exactly one JSON Schema and one OpenAPI contract in contractual.yaml
-
-  @R01-04
-  Scenario: Initialize Petstore twice
-    Given the Petstore OpenAPI fixture at specs/api.openapi.yaml
-    When I successfully initialize it with "init" and repeat the command
-    Then the second run succeeds and reports existing initialization or complete snapshots
-
-  @R01-05
-  Scenario: Initialize an empty directory
-    Given an empty legacy workspace
-    When I run the legacy CLI with "init"
-    Then initialization succeeds
-    And if contractual.yaml exists its contracts list is empty
+  Scenario: An API definition and a message schema share a repository
+    Given the Petstore definition is in specs/api.openapi.yaml
+    And the Order schema is in schemas/order.schema.json
+    When I run "contractual init"
+    Then contractual.yaml lists exactly two contracts, one "openapi" and one "json-schema"
 
   @R01-06
-  Scenario: Name a generic OpenAPI file after its parent
-    Given the Petstore OpenAPI fixture at orders/openapi.yaml
-    When I run the legacy CLI with "init"
-    Then setup succeeds with exactly one contract named orders in contractual.yaml
+  Scenario: The service directory supplies the name when every API file is called openapi.yaml
+    Given the Petstore definition is in orders/openapi.yaml
+    When I run "contractual init"
+    Then the only contract in contractual.yaml is named "orders"
 
-  @R19-01
-  Scenario: Supply the initial version explicitly
-    Given the base order schema at order.schema.json
-    When I run the legacy CLI with "init --initial-version 1.5.0 -y"
-    Then setup succeeds, prints v1.5.0 and records 1.5.0 in versions.json
+  @R01-05
+  Scenario: Setup can run before the team writes its first contract
+    Given a new repository with no documents
+    When I run "contractual init"
+    Then setup succeeds with an empty contracts list if contractual.yaml was written
 
-  @R19-02
-  Scenario: Accept the historical default without prompting
-    Given the base order schema at order.schema.json
-    When I run the legacy CLI with "init -y"
-    Then setup succeeds, prints v0.0.0 and records 0.0.0 in versions.json
+  Scenario Outline: Setup announces and saves version <version> for orders
+    Given the Order schema is in order.schema.json at the repository root
+    When I run "contractual <command>"
+    Then the command succeeds and prints "v<version>"
+    And the first entry in .contractual/versions.json records <version>
+
+    @R19-01
+    Examples: The team chooses a starting version
+      | command                         | version |
+      | init --initial-version 1.5.0 -y | 1.5.0   |
+
+    @R19-02
+    Examples: Orders has no previous releases
+      | command | version |
+      | init -y | 0.0.0   |
 
   @R19-03
-  Scenario: Create a snapshot for the discovered name
-    Given the base order schema at order.schema.json
-    When I run the legacy CLI with "init --initial-version 2.0.0 -y"
-    Then setup succeeds and .contractual/snapshots exists
-    And it contains a JSON or YAML snapshot named for the first configured contract
+  Scenario: Future comparisons can locate the first copy by contract name
+    Given the Order schema is in order.schema.json at the repository root
+    When I run "contractual init --initial-version 2.0.0 -y"
+    Then .contractual/snapshots contains a .json or .yaml file named for the first contract in contractual.yaml
 
-  @R19-04
-  Scenario: Independent versioning needs no explicit setting
-    Given the base order schema at order.schema.json
-    When I run the legacy CLI with "init --versioning independent -y"
-    Then setup succeeds and contractual.yaml leaves versioning.mode undefined
+  Scenario Outline: The team chooses <mode> versioning for its contracts
+    Given the Order schema is in order.schema.json at the repository root
+    When I run "contractual init --versioning <mode> -y"
+    Then the command succeeds
+    And versioning.mode in contractual.yaml <setting>
 
-  @R19-05
-  Scenario: Record fixed mode during setup
-    Given the base order schema at order.schema.json
-    When I run the legacy CLI with "init --versioning fixed -y"
-    Then setup succeeds and contractual.yaml sets versioning.mode to fixed
+    @R19-04
+    Examples: Contracts can advance separately by default
+      | mode        | setting   |
+      | independent | is absent |
+
+    @R19-05
+    Examples: Releases advance together
+      | mode  | setting    |
+      | fixed | is "fixed" |
 
   @R19-06
-  Scenario: Force a new starting version for the same contract
-    Given the base order schema at order.schema.json
-    When I run the legacy CLI with "init --initial-version 1.0.0 -y"
-    Then setup succeeds and the first contract has version 1.0.0 in versions.json
-    When I run the legacy CLI with "init --initial-version 2.0.0 --force -y"
-    Then setup succeeds and that contract now has version 2.0.0 in versions.json
+  Scenario: Correct the starting version after setting up orders
+    Given the Order schema is in order.schema.json at the repository root
+    When I run "contractual init --initial-version 1.0.0 -y"
+    Then the first entry in .contractual/versions.json records 1.0.0
+    When I run "contractual init --initial-version 2.0.0 --force -y"
+    Then the command succeeds and the same contract now records 2.0.0
+
+  @R01-04
+  Scenario: A teammate repeats setup in a working Petstore project
+    Given I have run "contractual init" with Petstore in specs/api.openapi.yaml
+    When I run "contractual init" again
+    Then the command succeeds and says the project is already initialized or all contracts have snapshots
 
   @R19-07
-  Scenario: Recognize configured schemas without versions
-    Given order-schema and user-schema use the base order fixture with an empty versions.json
-    When I run the legacy CLI with "init -y"
-    Then setup succeeds and mentions initialization or missing versions
+  Scenario: A manually written configuration still needs its first versions
+    Given contractual.yaml points order-schema and user-schema at existing schemas/order.json and schemas/user.json
+    And .contractual/versions.json is an empty object
+    When I run "contractual init -y"
+    Then the command succeeds and reports missing versions or initialization
 
   @R19-08
-  Scenario: Recognize an order schema that already has its snapshot
-    Given order-schema at 1.0.0 and its snapshot both contain the base order fixture
-    When I run the legacy CLI with "init -y"
-    Then setup succeeds and stdout mentions existing initialization or complete snapshots
+  Scenario: A checkout already includes the saved Order schema
+    Given order-schema at schemas/order.json has version 1.0.0 and a matching snapshot
+    When I run "contractual init -y"
+    Then the command succeeds and says the project is already initialized or all contracts have snapshots

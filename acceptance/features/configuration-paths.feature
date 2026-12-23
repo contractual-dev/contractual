@@ -1,68 +1,70 @@
 @regression @bridge
-Feature: Resolve contract paths without counting literal braces as nested globs
+Feature: Locate a contract from the path in its project configuration
+  A contract owner can name one document directly or describe a set of files with a glob.
 
-  Scenario Outline: Find the order schema using <syntax>
-    Given order-base.json is at schemas/order.json
-    When I resolve the JSON Schema contract "order" with the path "<pattern>"
-    Then exactly one contract resolves
-    And its absolute path points to schemas/order.json in the repository
+  Scenario Outline: Locate the order document using <selector>
+    Given the only document in the schemas directory is order.json
+    When I resolve "<path>" for the order JSON Schema
+    Then the search returns exactly one contract
+    And its absolute path is the repository root joined with "schemas/order.json"
 
     @R13C-14
     Examples:
-      | syntax              | pattern                          |
-      | alternatives        | schemas/{order,other}.j*         |
+      | selector           | path                     |
+      | alternative names  | schemas/{order,other}.j* |
 
     @R13C-15
     Examples:
-      | syntax              | pattern                          |
+      | selector            | path                             |
       | nested alternatives | schemas/{order,{other,third}}.j* |
 
     @R13C-16
     Examples:
-      | syntax              | pattern                          |
-      | an extended glob    | schemas/@(order\|other).j*       |
+      | selector         | path                       |
+      | an extended glob | schemas/@(order\|other).j* |
 
     @R13C-17
     Examples:
-      | syntax              | pattern                          |
-      | a character class   | schemas/[o]rder.j*               |
+      | selector          | path               |
+      | a character class | schemas/[o]rder.j* |
+
+  @R13C-23
+  Scenario: An exact path keeps even deeply nested braces in the filename
+    Given the order schema is in "schemas" with 40 pairs of braces around "order" before the .json extension
+    When I look it up by its literal relative path
+    Then the first resolved path is the absolute path of that file with all 80 braces intact
 
   @R13C-18
-  Scenario: The absolute directory prefix counts towards the path limit
-    Given the OpenAPI contract "api" has a glob of repeated x characters followed by "*"
-    And the absolute repository path, separator and glob total 1024 characters
-    When I resolve that path
-    Then resolution raises no error
-    When I append one more "*" and resolve the path again
-    Then resolution raises ConfigError with a message containing "1024 characters"
+  Scenario: One extra wildcard takes the resolved path over the length limit
+    Given the OpenAPI path consists of enough x characters and a final "*" to reach 1024 characters including the repository root and separator
+    When I resolve that glob
+    Then the resolver accepts the path
+    When I resolve it with another "*" at the end
+    Then the resolver raises a configuration error
+    And the diagnostic contains "1024 characters"
 
-  Scenario Outline: Accept <shape> without a nesting error
-    Given the OpenAPI contract "api" has the pattern <pattern> followed by "*"
-    When I resolve its path
-    Then resolution raises no error
+  @R13C-19
+  Scenario: The maximum nesting depth itself is allowed
+    Given the OpenAPI path wraps x in 32 nested pairs of braces followed by a wildcard
+    When I resolve that glob
+    Then the resolver accepts the path
 
-    @R13C-19
-    Examples:
-      | shape                       | pattern                                                               |
-      | the exact limit             | 32 opening braces, x and 32 closing braces                            |
+  Scenario Outline: <notation> keeps braces literal inside a glob
+    Given the OpenAPI path starts with <prefix> and ends in "*"
+    When I resolve that glob
+    Then the resolver accepts the path
 
     @R13C-20
     Examples:
-      | shape                       | pattern                                                               |
-      | escaped braces              | 40 copies of \\{ then x then 40 copies of \\}                         |
+      | notation         | prefix                                        |
+      | A leading escape | 40 copies of \\{, then x, then 40 copies of \\} |
 
     @R13C-21
     Examples:
-      | shape                       | pattern                                                               |
-      | quoted braces               | 40 opening braces, x and 40 closing braces all inside double quotes   |
+      | notation       | prefix                                                     |
+      | Double quoting | x surrounded by 40 pairs of braces, all inside double quotes |
 
     @R13C-22
     Examples:
-      | shape                       | pattern                                                               |
-      | braces in a character class | 40 opening braces inside square brackets                             |
-
-  @R13C-23
-  Scenario: A literal filename can contain forty pairs of braces
-    Given order-base.json is in schemas with "order" surrounded by 40 pairs of braces before ".json"
-    When I resolve the JSON Schema contract "order" using that relative filename
-    Then the first absolute path points to that exact file including the braces
+      | notation          | prefix                                   |
+      | A character class | 40 opening braces inside square brackets |

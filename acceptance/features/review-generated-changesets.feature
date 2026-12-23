@@ -1,63 +1,79 @@
 @regression @cli
-Feature: Generate changesets from legacy snapshots
+Feature: Propose version changes from edits to contracts
+  Reviewers use the generated Markdown to see which contracts should advance and why.
 
-  @R04-01
-  Scenario: Request a major bump for a removed field
-    Given order-schema removes a field from its 1.0.0 base snapshot
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds and the first Markdown changeset requests a major for order-schema
-    And it contains an order-schema heading and a bold [BREAKING] label
+  Scenario Outline: Propose a <bump> release after I have <edit>
+    Given a 1.0.0 snapshot of order-schema
+    And I have <edit> in the working copy
+    When I run "contractual changeset"
+    Then the command succeeds
+    And the new Markdown changeset requests a <bump> release for order-schema
+    And it has an order-schema heading and a bold <label> label
 
-  @R04-02
-  Scenario: Request a minor bump for an optional field
-    Given order-schema adds an optional field to its 1.0.0 base snapshot
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds and the first Markdown changeset requests a minor for order-schema
-    And it contains an order-schema heading and a bold [minor] label
+    @R04-01
+    Examples:
+      | edit                   | bump  | label      |
+      | removed customer_email | major | [BREAKING] |
 
-  @R04-03
-  Scenario: Leave an unchanged contract alone
-    Given order-schema at 1.0.0 and its snapshot both contain the base order fixture
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds, reports no changes and leaves no Markdown changesets
-
-  @R04-04
-  Scenario: Record two different bumps in one changeset
-    Given order-schema and user-schema share the base order snapshot at 1.0.0
-    And order-schema removes a field while user-schema adds an optional field
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds and the first Markdown changeset contains both contract headings
-    And it requests a major for order-schema and a minor for user-schema
-
-  @R04-05
-  Scenario: Skip a first version without a baseline
-    Given the base order-schema has no snapshot and versions.json is empty
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds, reports no changes and leaves no Markdown changesets
+    @R04-02
+    Examples:
+      | edit                           | bump  | label   |
+      | added optional tracking_number | minor | [minor] |
 
   @R04-06
-  Scenario: Request a major bump for a changed type
-    Given order-schema changes a field type from its 1.0.0 base snapshot
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds and the first Markdown changeset requests a major for order-schema
-
-  @R04-07
-  Scenario: Honor disabled breaking checks during generation
-    Given order-schema removes a field from its 1.0.0 base snapshot
-    And breaking checks are disabled for order-schema
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds, reports no changes and leaves no Markdown changesets
+  Scenario: Changing the representation of an amount requires a major release
+    Given the 1.0.0 snapshot of order-schema defines amount as a string
+    And the working copy defines amount as a number
+    When I run "contractual changeset"
+    Then the command succeeds
+    And the new Markdown changeset requests a major release for order-schema
 
   @R04-08
-  Scenario: Show where to find the new changeset
-    Given order-schema removes a field from its 1.0.0 base snapshot
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds and stdout announces a created changeset mentioning .contractual/changesets and .md
+  Scenario: Find the proposal to edit before committing it
+    Given I have removed customer_email from order-schema since its 1.0.0 snapshot
+    When I run "contractual changeset"
+    Then the command succeeds
+    And Contractual announces a new changeset
+    And it points me to a .md file in .contractual/changesets
+
+  @R04-04
+  Scenario: Propose different increases for two contracts in one review
+    Given order-schema and user-schema each have a 1.0.0 snapshot
+    And I removed customer_email from order-schema and added optional tracking_number to user-schema
+    When I run "contractual changeset"
+    Then the command succeeds
+    And one Markdown changeset requests a major release for order-schema and a minor release for user-schema
+    And each contract has its own heading in that changeset
 
   @R04-09
-  Scenario: Making goals optional affects requests and responses differently
-    Given response-api and request-api have the required-properties OpenAPI snapshot at 1.0.0
-    And goals becomes optional in responses for response-api and in requests for request-api
-    When I run the legacy CLI with "changeset"
-    Then generation succeeds and the Markdown requests a response-api major and a request-api minor
-    And a bold [BREAKING] follows the response-api heading and a bold [minor] follows the request-api heading
+  Scenario: Making goals optional relaxes a request but weakens a response guarantee
+    Given response-api 1.0.0 promises goals in its responses
+    And request-api 1.0.0 requires goals in its requests
+    And I have made goals optional in both OpenAPI documents
+    When I run "contractual changeset"
+    Then the command succeeds
+    And the changeset requests a major release for response-api and a minor release for request-api
+    And the response-api section marks the change in bold as [BREAKING]
+    And the request-api section marks the change in bold as [minor]
+
+  Scenario Outline: Leave the changeset directory empty when order-schema <situation>
+    Given order-schema <situation>
+    When I run "contractual changeset"
+    Then the command succeeds
+    And Contractual reports no changes
+    And no Markdown changesets remain pending
+
+    @R04-05
+    Examples:
+      | situation                           |
+      | has no recorded version or snapshot |
+
+    @R04-03
+    Examples:
+      | situation                  |
+      | matches its 1.0.0 snapshot |
+
+    @R04-07
+    Examples:
+      | situation                                                                |
+      | dropped customer_email since 1.0.0 but has compatibility checks disabled |

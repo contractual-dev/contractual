@@ -1,65 +1,67 @@
 @regression @cli
-Feature: Add and list contracts in legacy contractual.yaml projects
+Feature: Maintain the list of contracts a project tracks
 
   @R18-01
-  Scenario: Register a second schema
-    Given a configured order-schema and a copy of its base schema at schemas/user.json
-    When I run the legacy CLI with "contract add --name user-schema --type json-schema --path schemas/user.json --initial-version 0.0.0 -y"
-    Then the CLI succeeds and announces the addition of user-schema
-    And contractual.yaml lists two contracts including user-schema
+  Scenario: Start tracking users alongside orders
+    Given the project tracks order-schema and I have written a schema in schemas/user.json
+    When I run "contractual contract add --name user-schema --type json-schema --path schemas/user.json --initial-version 0.0.0 -y"
+    Then the command succeeds and announces that it added user-schema
+    And contractual.yaml contains two contracts including user-schema
 
   @R18-02
-  Scenario: Start a second contract at a different version
-    Given order-schema at 1.0.0 and a copy of its base schema at schemas/new-api.json
-    When I run the legacy CLI with "contract add --name new-api --type json-schema --path schemas/new-api.json --initial-version 0.5.0 -y"
-    Then addition succeeds and .contractual/snapshots/new-api.json exists
-    And versions.json records new-api at 0.5.0 and order-schema at 1.0.0
-
-  @R18-03
-  Scenario: Reject a JSON Schema presented as OpenAPI
-    Given a configured order-schema and a copy of its base schema at schemas/fake-api.json
-    When I run the legacy CLI with "contract add --name fake-api --type openapi --path schemas/fake-api.json -y"
-    Then the exit code is 1 and stdout mentions a type mismatch, invalid input or type detection
-
-  @R18-04
-  Scenario: Bypass the type check explicitly
-    Given a configured order-schema and a copy of its base schema at schemas/custom.json
-    When I run the legacy CLI with "contract add --name custom-api --type openapi --path schemas/custom.json --skip-validation -y"
-    Then the CLI succeeds and announces the addition of custom-api
-
-  @R18-05
-  Scenario: Add a contract before initialization
-    Given an empty legacy workspace
-    When I run the legacy CLI with "contract add --name test --type json-schema --path test.json -y"
-    Then the exit code is 1 and the output mentions initialization
+  Scenario: A new API joins a project that has already released orders
+    Given the project tracks order-schema at 1.0.0 and schemas/new-api.json contains a JSON Schema
+    When I run "contractual contract add --name new-api --type json-schema --path schemas/new-api.json --initial-version 0.5.0 -y"
+    Then the command succeeds and writes .contractual/snapshots/new-api.json
+    And .contractual/versions.json records new-api at 0.5.0 and keeps order-schema at 1.0.0
 
   @R18-06
-  Scenario: Reject a second contract with the same name
-    Given a configured order-schema and a copy of its base schema at schemas/other.json
-    When I run the legacy CLI with "contract add --name order-schema --type json-schema --path schemas/other.json -y"
-    Then the exit code is 1 and the output identifies a duplicate contract
+  Scenario: A different file cannot claim the name already used by orders
+    Given the project tracks order-schema at schemas/order.json and I have a second schema at schemas/other.json
+    When I run "contractual contract add --name order-schema --type json-schema --path schemas/other.json -y"
+    Then the command exits with code 1 and reports that the name is taken
+
+  @R18-03
+  Scenario: Contractual catches the wrong format before registration
+    Given the project tracks order-schema and schemas/fake-api.json contains a JSON Schema
+    When I run "contractual contract add --name fake-api --type openapi --path schemas/fake-api.json -y"
+    Then the command exits with code 1 and prints a type mismatch, validation or detection message
+
+  @R18-04
+  Scenario: A maintainer chooses to trust the declared format
+    Given the project tracks order-schema and schemas/custom.json contains a JSON Schema
+    When I run "contractual contract add --name custom-api --type openapi --path schemas/custom.json --skip-validation -y"
+    Then the command succeeds and announces that it added custom-api
+
+  @R18-05
+  Scenario: Registration requires a project
+    Given I am in an empty directory
+    When I run "contractual contract add --name test --type json-schema --path test.json -y"
+    Then the command exits with code 1 and mentions initialization
 
   @R18-07
-  Scenario: List both configured formats
-    Given order-schema uses the base order fixture and user-api uses Petstore
-    When I run the legacy CLI with "contract list"
-    Then the command succeeds and lists order-schema, user-api, json-schema and openapi
+  Scenario: A developer checks what the repository already tracks
+    Given the project tracks the Order JSON Schema as order-schema and an OpenAPI document as user-api
+    When I run "contractual contract list"
+    Then the command succeeds and lists "order-schema" and "user-api"
+    And the list includes both "json-schema" and "openapi"
 
   @R18-08
-  Scenario: Filter the list by exact name
-    Given order-schema and user-schema use the order fixture and product-api uses Petstore
-    When I run the legacy CLI with "contract list order-schema"
-    Then the command succeeds and lists order-schema without user-schema or product-api
+  Scenario: Look up orders without listing the rest of the catalog
+    Given the project tracks the schemas order-schema and user-schema and the OpenAPI contract product-api
+    When I run "contractual contract list order-schema"
+    Then the command succeeds and lists "order-schema"
+    And neither "user-schema" nor "product-api" appears
 
   @R18-09
-  Scenario: Read the contract list as a JSON array
-    Given order-schema is the only configured contract
-    When I run the legacy CLI with "contract list --json"
-    Then the command succeeds and stdout is a JSON array
-    And the first member has name order-schema and type json-schema
+  Scenario: A script reads the name and format from the catalog
+    Given the only registered contract is the Order JSON Schema named order-schema
+    When I run "contractual contract list --json"
+    Then the command succeeds and prints a JSON array
+    And its first entry has name "order-schema" and type "json-schema"
 
   @R18-10
-  Scenario: Reject a configuration with an empty contracts list
-    Given contractual.yaml contains only an empty contracts list
-    When I run the legacy CLI with "contract list"
-    Then the exit code is positive and the output mentions validation or contracts
+  Scenario: An empty catalog in contractual.yaml needs correcting
+    Given contractual.yaml declares "contracts: []"
+    When I run "contractual contract list"
+    Then the exit code is positive and the output mentions contracts, invalid input or the minimum list size

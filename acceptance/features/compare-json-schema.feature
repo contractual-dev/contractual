@@ -1,120 +1,125 @@
 @regression @cli
-Feature: Compare changes to the Order JSON Schema
-  The legacy order-schema contract reads schemas/order.json.
-  Unless this is its first version, the snapshot is order-base.json at 1.0.0.
+Feature: Find out which existing orders a schema edit could affect
+  The project tracks schemas/order.json as order-schema.
+  Its reference is the saved Order schema at 1.0.0 unless this is the first version.
 
-  @R09-01
-  Scenario: Remove the customer email field
-    Given customer_email is removed
+  Scenario Outline: Check what is no longer allowed in <field>
+    Given the proposed Order schema <edit>
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And "property-removed" is breaking and its path contains "customer_email"
+    Then the command exits with code 1 and reports hasBreaking as true
+    And a breaking "<category>" finding points to a path containing "<field>"
+
+    @R09-01
+    Examples: Contact details
+      | field          | edit                 | category         |
+      | customer_email | drops customer_email | property-removed |
+
+    @R09-06
+    Examples: Merchant extensions
+      | field    | edit                               | category                     |
+      | metadata | disallows extra fields in metadata | additional-properties-denied |
 
   @R09-02
-  Scenario: Require a previously optional customer email
-    Given customer_email becomes required
+  Scenario: Orders submitted without an email used to be valid
+    Given the proposed Order schema makes customer_email mandatory
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And "required-added" is breaking at "/required" and its message names "customer_email"
+    Then the command exits with code 1 and reports hasBreaking as true
+    And a breaking "required-added" finding at "/required" names "customer_email" in its message
 
   @R09-03
-  Scenario: Change the amount type
-    Given amount changes from a string to a number
+  Scenario: A total sent as text no longer matches the expected amount
+    Given the proposed Order schema changes amount from string to number
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And "type-changed" is breaking and its path contains "amount"
-    And the message mentions type or mentions string followed by number
+    Then the command exits with code 1 and reports hasBreaking as true
+    And a breaking "type-changed" finding points to a path containing "amount"
+    And its message mentions the type or describes a string followed by a number
 
-  @R09-04
-  Scenario: Narrow the order statuses
-    Given the status enumeration loses "delivered"
+  Scenario Outline: The team <edit> the order status "<value>"
+    Given the proposed Order schema <edit> the status "<value>"
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And "enum-value-removed" is breaking and its path contains "status"
-    And the message names "delivered"
+    Then the command exits with code <code> and reports hasBreaking as <breaks>
+    And the "<category>" finding has severity "<severity>" and a path containing "status"
+    And its message names "<value>"
+
+    @R09-04
+    Examples: A status already in use disappears
+      | edit    | value     | code | breaks | category           | severity |
+      | removes | delivered | 1    | true   | enum-value-removed | breaking |
+
+    @R09-08
+    Examples: A cancellation status becomes available
+      | edit | value     | code | breaks | category         | severity     |
+      | adds | cancelled | 0    | false  | enum-value-added | non-breaking |
 
   @R09-05
-  Scenario: Reduce the length limits
-    Given the ZIP code limit falls to 5 characters and the notes limit falls to 200
+  Scenario: Shorter text limits put existing shipping details at risk
+    Given the proposed Order schema cuts ZIP codes from 10 to 5 characters and notes from 500 to 200
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And "constraint-tightened" is breaking and its message mentions maxLength or constraint
+    Then the command exits with code 1 and reports hasBreaking as true
+    And a breaking "constraint-tightened" finding mentions "maxLength" or a constraint
 
-  @R09-06
-  Scenario: Disallow new metadata properties
-    Given metadata stops allowing additional properties
+  Scenario Outline: Locate the affected field inside <container>
+    Given the proposed Order schema <edit>
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And "additional-properties-denied" is breaking and its path contains "metadata"
+    Then the command exits with code 1 and reports hasBreaking as true
+    And the path for "<category>" contains both "<container>" and "<field>"
+
+    @R09-13
+    Examples: A shorter postal code
+      | container        | field | category             | edit                                                  |
+      | shipping_address | zip   | constraint-tightened | cuts the ZIP code limit alone from 10 to 5 characters |
+
+    @R09-14
+    Examples: A numeric product identifier
+      | container | field | category     | edit                                      |
+      | items     | sku   | type-changed | changes each item SKU from text to number |
 
   @R09-07
-  Scenario: Allow a tracking number
-    Given tracking_number is added as an optional field
+  Scenario: Older orders need no tracking number
+    Given the proposed Order schema adds an optional tracking_number
     When I run "contractual breaking --format json"
-    Then the command exits with 0 and the JSON report sets hasBreaking to false
-    And "property-added" is non-breaking and its path contains "tracking_number"
-    And the summary counts at least one non-breaking change and zero breaking changes
-
-  @R09-08
-  Scenario: Extend the order statuses
-    Given the status enumeration gains "cancelled"
-    When I run "contractual breaking --format json"
-    Then the command exits with 0 and the JSON report sets hasBreaking to false
-    And "enum-value-added" is non-breaking and its path contains "status"
-    And the message names "cancelled"
+    Then the command exits with code 0 and reports hasBreaking as false
+    And a non-breaking "property-added" finding points to a path containing "tracking_number"
+    And the summary counts at least one non-breaking change and no breaks
 
   @R09-09
-  Scenario: Edit only the description
-    Given the description changes
+  Scenario: Clarifying how orders work calls for a patch
+    Given the proposed Order schema revises the description only
     When I run "contractual breaking --format json"
-    Then the command exits with 0 and the JSON report sets hasBreaking to false
-    And "description-changed" has patch severity
-    And the summary counts at least one patch and zero breaking changes
-
-  @R09-10
-  Scenario: Compare identical orders
-    Given the current schema matches the snapshot
-    When I run "contractual breaking --format json"
-    Then the command exits with 0 and the JSON report sets hasBreaking to false
-    And the first result has no changes and zero breaking, non-breaking and patch counts
+    Then the command exits with code 0 and reports hasBreaking as false
+    And the "description-changed" finding has severity "patch"
+    And the summary counts at least one patch and no breaks
 
   @R09-11
-  Scenario: Report multiple breaks together
-    Given the order ID becomes numeric, statuses are removed and properties disappear
+  Scenario: A reviewer can see more than the first incompatibility
+    Given the proposed Order schema makes id numeric, drops amount and removes the shipped and delivered statuses
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And at least two breaking findings include "type-changed" and either "enum-value-removed" or "property-removed"
+    Then the command exits with code 1 and reports hasBreaking as true
+    And at least two breaking findings include "type-changed" plus "enum-value-removed" or "property-removed"
 
   @R09-12
-  Scenario: Keep compatible findings beside breaking ones
-    Given the ID type changes while tracking_number and a status are added
+  Scenario: Safe additions remain visible when another edit blocks the release
+    Given the proposed Order schema makes id numeric while adding tracking_number and the cancelled status
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And the summary counts at least one breaking and at least one non-breaking change
+    Then the command exits with code 1 and reports hasBreaking as true
+    And the summary counts both breaking and non-breaking changes
 
-  @R09-13
-  Scenario: Locate a tighter nested ZIP code limit
-    Given shipping_address.zip has its maximum length reduced from 10 to 5
+  @R09-10
+  Scenario: A clean checkout has nothing to review
+    Given the working Order schema matches the saved version
     When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And a "constraint-tightened" path contains both "shipping_address" and "zip"
-
-  @R09-14
-  Scenario: Locate the changed type inside a line item
-    Given each item SKU changes from a string to a number
-    When I run "contractual breaking --format json"
-    Then the command exits with 1 and the JSON report sets hasBreaking to true
-    And a "type-changed" path contains both "items" and "sku"
+    Then the command exits with code 0 and reports hasBreaking as false
+    And the first result has no changes and zero counts for breaking, non-breaking and patch
 
   @R09-15
-  Scenario: Check the first Order schema
-    Given there is no previous Order snapshot
+  Scenario: The team checks orders before its first release
+    Given the project tracks the original Order schema without a snapshot
     When I run "contractual breaking --format json"
-    Then the command exits with 0 and the JSON report sets hasBreaking to false
-    And if results are present the first one has no changes
+    Then the command succeeds
+    And the report sets hasBreaking to false with no changes in the first result, if present
 
   @R09-16
-  Scenario: Skip a disabled breaking check
-    Given order-schema has breaking checks disabled and customer_email is removed
+  Scenario: The team has opted orders out of compatibility checks
+    Given the project disables breaking checks for order-schema and the proposed schema drops customer_email
     When I run "contractual breaking"
-    Then the command exits with 0 and stdout contains "No changes detected"
+    Then the command succeeds and prints "No changes detected"

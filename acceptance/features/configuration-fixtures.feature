@@ -1,20 +1,19 @@
 @regression @policy
-Feature: Read contract types back from YAML fixtures
-  These examples inspect the fixture files directly. They do not run CLI validation.
+Feature: Identify the document format declared in an example project
+  These checks read the saved YAML directly. They exercise no Contractual command.
 
-  Background:
-    Given .contractual/versions.json contains an empty object
+  Scenario Outline: The project declares the format of <contract>
+    Given a project with no recorded versions points "<contract>" at "<path>" with type "<type>"
+    And the referenced file describes <document>
+    When I read the contracts list from contractual.yaml
+    Then the first entry declares type "<type>"
 
-  @R13C-29
-  Scenario: Events API is declared as AsyncAPI
-    Given contractual.yaml declares "events" of type "asyncapi" at specs/events.yaml
-    And that file describes "Events API" version 1.0.0 with AsyncAPI 2.6.0 and empty channels
-    When I read contractual.yaml as YAML
-    Then the first contract's type is "asyncapi"
+    @R13C-29
+    Examples: An event stream with no channels yet
+      | contract | path              | type     | document                                               |
+      | events   | specs/events.yaml | asyncapi | Events API 1.0.0 using AsyncAPI 2.6.0 with no channels |
 
-  @R13C-30
-  Scenario: Data Contract is declared as ODCS
-    Given contractual.yaml declares "data-contract" of type "odcs" at contracts/data.yaml
-    And that file describes "Data Contract" version 1.0.0 with dataContractSpecification 1.0.0
-    When I read contractual.yaml as YAML
-    Then the first contract's type is "odcs"
+    @R13C-30
+    Examples: A data contract
+      | contract      | path                | type | document                                                  |
+      | data-contract | contracts/data.yaml | odcs | Data Contract 1.0.0 using dataContractSpecification 1.0.0 |

@@ -1,53 +1,61 @@
 @regression @cli
-Feature: Check compatibility against legacy JSON Schema snapshots
+Feature: Check whether existing clients can still use the order schema
+  The team compares its working copy with the last snapshot before accepting a change.
 
   @R03-01
-  Scenario: Check the first version without a snapshot
-    Given the base order-schema has no snapshot
-    When I run the legacy CLI with "breaking"
-    Then the check succeeds and reports no changes detected
-
-  @R03-02
-  Scenario: Removing a field fails the compatibility check
-    Given order-schema removes a field from its 1.0.0 base snapshot
-    When I run the legacy CLI with "breaking"
-    Then the exit code is 1 and stdout mentions breaking
-
-  @R03-03
-  Scenario: An optional field is compatible
-    Given order-schema adds an optional field to its 1.0.0 base snapshot
-    When I run the legacy CLI with "breaking"
-    Then the check succeeds and reports a minor or compatible change
+  Scenario: There is no previous version to compare
+    Given I have just added order-schema and have no snapshot for it
+    When I run "contractual breaking"
+    Then the command succeeds
+    And Contractual reports no changes detected
 
   @R03-04
-  Scenario: Compare identical order schemas
-    Given order-schema at 1.0.0 and its snapshot both contain the base order fixture
-    When I run the legacy CLI with "breaking"
-    Then the check succeeds and reports no change or no breaking change
+  Scenario: The working copy still matches the snapshot
+    Given order-schema is unchanged since its 1.0.0 snapshot
+    When I run "contractual breaking"
+    Then the command succeeds
+    And the report shows no outstanding breaking change
 
-  @R03-05
-  Scenario: Read a breaking comparison from JSON output
-    Given order-schema removes a field from its 1.0.0 base snapshot
-    When I request "breaking --format json" allowing a failing exit
-    Then stdout is JSON with hasBreaking true and a results array
-    And the first result includes changes and summary
+  @R03-03
+  Scenario: Older clients can omit the new tracking number
+    Given I have added optional tracking_number to order-schema since its 1.0.0 snapshot
+    When I run "contractual breaking"
+    Then the command succeeds
+    And the report describes the change as minor or non-breaking
+
+  @R03-02
+  Scenario: An order no longer carries the customer's email
+    Given I have removed customer_email from order-schema since its 1.0.0 snapshot
+    When I run "contractual breaking"
+    Then the command exits with code 1
+    And the report flags a breaking change
 
   @R03-06
-  Scenario: Changing a field type fails the compatibility check
-    Given order-schema changes a field type from its 1.0.0 base snapshot
-    When I run the legacy CLI with "breaking"
-    Then the exit code is 1 and stdout mentions breaking or type
+  Scenario: Clients expecting a string now receive a number
+    Given the 1.0.0 snapshot of order-schema defines amount as a string
+    And the working copy defines amount as a number
+    When I run "contractual breaking"
+    Then the command exits with code 1
+    And the report mentions a breaking change or a type change
+
+  @R03-05
+  Scenario: A review tool can read the details of a field removal
+    Given I have removed customer_email from order-schema since its 1.0.0 snapshot
+    When I run "contractual breaking --format json"
+    Then the JSON report marks hasBreaking as true
+    And the first entry in the results list includes both changes and a summary
 
   @R03-07
-  Scenario: Check only the unchanged contract
-    Given order-schema and user-schema share the base order snapshot at 1.0.0
-    And only order-schema removes a field
-    When I run the legacy CLI with "breaking --contract user-schema"
-    Then the legacy command succeeds
+  Scenario: A change to orders does not block a review of users
+    Given order-schema and user-schema each have a 1.0.0 snapshot
+    And I have removed customer_email only from order-schema
+    When I run "contractual breaking --contract user-schema"
+    Then the command succeeds
 
   @R03-08
-  Scenario: Skip a field removal when breaking checks are disabled
-    Given order-schema removes a field from its 1.0.0 base snapshot
-    And breaking checks are disabled for order-schema
-    When I run the legacy CLI with "breaking"
-    Then the check succeeds and reports no changes detected
+  Scenario: The team has opted out of compatibility checks for orders
+    Given order-schema has breaking checks disabled
+    And I have removed customer_email since its 1.0.0 snapshot
+    When I run "contractual breaking"
+    Then the command succeeds
+    And Contractual reports no changes detected

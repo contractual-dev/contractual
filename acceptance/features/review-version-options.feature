@@ -1,60 +1,75 @@
 @regression @cli
-Feature: Preview and confirm legacy version changes
+Feature: Preview a version change or apply it without a prompt
 
-  @R20-01
-  Scenario: Show the proposed minor in a dry run
-    Given order-schema at 1.0.0 has a matching snapshot and a minor request in feature.md
-    When I run the legacy CLI with "version --dry-run"
-    Then the preview succeeds and mentions dry run or preview, order-schema and 1.0.0
-    And it shows 1.1.0 or minor
+  Rule: A dry run leaves the release for later
 
-  @R20-02
-  Scenario: Preview a major without changing the recorded version
-    Given order-schema at 1.0.0 has a matching snapshot and a major request in breaking.md
-    When I run the legacy CLI with "version --dry-run"
-    Then the preview succeeds and versions.json still records order-schema at 1.0.0
+    @R20-01
+    Scenario: Review the proposed minor release in the terminal
+      Given order-schema matches its 1.0.0 snapshot and feature.md requests a minor release
+      When I run "contractual version --dry-run"
+      Then the command succeeds
+      And the report identifies itself as a preview of order-schema from 1.0.0
+      And it shows the proposed 1.1.0 version or a minor increase
 
-  @R20-03
-  Scenario: Preview a patch without deleting its changeset
-    Given order-schema at 1.0.0 has a matching snapshot and a patch request in fix.md
-    When I run the legacy CLI with "version --dry-run"
-    Then the preview succeeds and fix.md remains pending
+    @R20-02
+    Scenario: Previewing a major change keeps the current version on record
+      Given order-schema matches its 1.0.0 snapshot and breaking.md requests a major release
+      When I run "contractual version --dry-run"
+      Then the command succeeds
+      And the recorded version of order-schema is 1.0.0
 
-  @R20-04
-  Scenario: Inspect the first bump when the JSON array contains one
-    Given order-schema at 1.0.0 has a matching snapshot and a minor request in feature.md
-    When I run the legacy CLI with "version --json"
-    Then the command succeeds and stdout is JSON with a bumps array
-    And if present the first bump names order-schema, old 1.0.0, new 1.1.0 and type minor
+    @R20-03
+    Scenario: The patch proposal is still available after a preview
+      Given order-schema matches its 1.0.0 snapshot and fix.md requests a patch
+      When I run "contractual version --dry-run"
+      Then the command succeeds
+      And fix.md is still pending
 
-  @R20-05
-  Scenario: Apply a minor using JSON mode alone
-    Given order-schema at 1.0.0 has a matching snapshot and a minor request in feat.md
-    When I run the legacy CLI with "version --json"
-    Then versioning succeeds and records order-schema at 1.1.0
+    @R20-06
+    Scenario: Automation can distinguish a preview from an applied change
+      Given order-schema matches its 1.0.0 snapshot and breaking.md requests a major release
+      When I run "contractual version --json --dry-run"
+      Then the command succeeds
+      And the JSON report marks dryRun as true and includes bumps
+      And the recorded version of order-schema is 1.0.0
 
-  @R20-06
-  Scenario: Combine JSON mode with a dry run
-    Given order-schema at 1.0.0 has a matching snapshot and a major request in breaking.md
-    When I run the legacy CLI with "version --json --dry-run"
-    Then the preview succeeds with dryRun true and a defined bumps value in JSON
-    And versions.json still records order-schema at 1.0.0
+  Rule: Choosing JSON output still allows version changes
 
-  @R20-07
-  Scenario: Confirm a patch with the long option
-    Given order-schema at 1.0.0 has a matching snapshot and a patch request in fix.md
-    When I run the legacy CLI with "version --yes"
-    Then versioning succeeds and records order-schema at 1.0.1
+    @R20-05
+    Scenario: Apply a feature release while collecting a machine-readable report
+      Given order-schema matches its 1.0.0 snapshot and feat.md requests a minor release
+      When I run "contractual version --json"
+      Then the command succeeds
+      And the recorded version of order-schema is 1.1.0
 
-  @R20-08
-  Scenario: Confirm two bumps with the short option
-    Given multi.md requests a minor for api-1 at 1.0.0 and a major for api-2 at 2.0.0
-    When I run the legacy CLI with "version -y"
-    Then versioning succeeds and records api-1 at 1.1.0 and api-2 at 3.0.0
-    And no Markdown changesets remain
+    @R20-04
+    Scenario: Read the details of a reported increase
+      Given order-schema matches its 1.0.0 snapshot and feature.md requests a minor release
+      When I run "contractual version --json"
+      Then the command succeeds
+      And the JSON report includes a list of bumps
+      And if the list has an entry, the first describes a minor increase for order-schema from 1.0.0 to 1.1.0
 
-  @R20-09
-  Scenario: Report an empty JSON result
-    Given order-schema is at 1.0.0 with no pending changesets
-    When I run the legacy CLI with "version --json"
-    Then the command succeeds with zero bumps and a changesets count of zero in JSON
+    @R20-09
+    Scenario: An empty queue gives automation an empty report
+      Given order-schema is at 1.0.0 with no pending changesets
+      When I run "contractual version --json"
+      Then the command succeeds
+      And the JSON report lists no bumps and counts zero changesets
+
+  Rule: A single confirmation covers the pending changesets
+
+    @R20-07
+    Scenario: Confirm a patch with the long option
+      Given order-schema matches its 1.0.0 snapshot and fix.md requests a patch
+      When I run "contractual version --yes"
+      Then the command succeeds
+      And the recorded version of order-schema is 1.0.1
+
+    @R20-08
+    Scenario: Confirm both contracts with the short option
+      Given multi.md requests a minor release for api-1 from 1.0.0 and a major release for api-2 from 2.0.0
+      When I run "contractual version -y"
+      Then the command succeeds
+      And api-1 is recorded at 1.1.0 and api-2 at 3.0.0
+      And no Markdown changesets remain pending
