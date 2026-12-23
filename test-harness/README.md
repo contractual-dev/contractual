@@ -11,7 +11,17 @@ pnpm test:e2e
 - `pnpm test` runs the Go tests and Vitest unit tests.
 - `pnpm test:e2e` generates Playwright tests from the [Gherkin features](../acceptance/features) tagged `@regression` and runs them without a browser. The suite includes CLI scenarios, calls to Go packages through the test bridge and checks of fixtures and workflow policy.
 
-To run just the Vitest or Playwright suite, use `node test-harness/run.mjs unit` or `node test-harness/run.mjs e2e`. Use `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if generation or either test runner fails.
+Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for Playwright regressions or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if generation or either test runner fails.
+
+## Offline project status
+
+On Linux with `strace` installed, run the three [project status scenarios](../acceptance/features/project-status.feature) separately.
+
+```sh
+pnpm test:e2e --project=project-status
+```
+
+CI runs this command after the unit tests and regressions against the same native CLI. The scenarios run the binary directly without Node or npm on its path and monitor network attempts. Each invocation saves its output and system call trace in `acceptance/dist/results/<test>/status-N.json` and `status-N.trace`. A missing `project status` command fails these checks.
 
 ## Writing tests
 
