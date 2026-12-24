@@ -79,6 +79,10 @@ export class Lab {
   reader!: NodeJS.ProcessEnv;
   publisher!: NodeJS.ProcessEnv;
   approvals: Approval[] = [];
+  readonly landed: Record<string, { pr: number; commit: string }[]> = {};
+  proposalBytes!: Buffer;
+  proposalTree!: string;
+  reviewed: Approval['members'] = [];
   attempts: Attempt[] = [];
   last!: Attempt;
   prior!: Attempt;
@@ -137,12 +141,14 @@ export class Lab {
     const words = ['brave-silver-ocean', 'calm-blue-river', 'swift-green-mountain'][
       this.approvals.length
     ];
-    put(this.producer, 'contractual.yaml', {
-      release: { branch: 'main', tag, github: false },
-      contracts: {
-        [payments]: { documentation: { 'guide.md': 'docs/usage.md' }, license: 'LICENSE' },
-      },
-    });
+    if (!existsSync(join(this.producer, 'contractual.yaml'))) {
+      put(this.producer, 'contractual.yaml', {
+        release: { branch: 'main', tag, github: false },
+        contracts: {
+          [payments]: { documentation: { 'guide.md': 'docs/usage.md' }, license: 'LICENSE' },
+        },
+      });
+    }
     const contracts = Object.entries(versions).map(([name, version]) => {
       source(this.producer, name, version, options.extra, options.alternative);
       return { ...member(this.producer, name, this.registry.url), changesets: [] };

@@ -5,8 +5,11 @@ import type { DataTable } from 'playwright-bdd';
 import { Given, When, Then, failure, git, machine, state, success } from './lab.js';
 import { approved, absent, j4, j4Consumer, original, uploadList, verified } from './delivery.js';
 import {
+  consume,
   download,
+  installed,
   inventory,
+  manifest,
   json,
   orders,
   payments,
@@ -16,7 +19,7 @@ import {
   sha,
   snapshot,
 } from './packages.js';
-import { Registry, accepted, uploads, writes } from './verdaccio.js';
+import { Registry, accepted, archiveRead, uploads, writes } from './verdaccio.js';
 Given(
   'the reviewed setup commit on the authorized branch approves these first npm publications at A',
   async ({ journey: j }, table: DataTable) => {
@@ -186,6 +189,20 @@ Given(
     }
   }
 );
+const inventoryFiles = ['common/Count.json', 'components/Stock.json', 'schema.json'];
+Given(
+  'Inventory is a JSON Schema with nested references from schema.json through Stock.json to Count.json',
+  async ({ lab }) => {
+    expect(lab.r2.members).toMatchObject([
+      { name: inventory, version: '1.1.0', type: 'json-schema', entrypoint: 'schema.json' },
+    ]);
+    expect(lab.r2.members[0].files.map((file) => file.path)).toEqual(inventoryFiles);
+    const schema = JSON.parse(original(lab.r2, inventory, 'schema.json').toString());
+    const stock = JSON.parse(original(lab.r2, inventory, 'components/Stock.json').toString());
+    expect(schema.properties.stock.$ref).toBe('components/Stock.json');
+    expect(stock.properties.count.$ref).toBe('../common/Count.json');
+  }
+);
 When('I run "contractual release plan" with no selection and again for R1', async ({ lab }) => {
   await lab.command(lab.producer, lab.reader, 'release', 'plan');
   await lab.command(lab.producer, lab.reader, 'release', 'plan', lab.r1.id);
@@ -209,26 +226,73 @@ When('I run "contractual release publish" without a selection', async ({ lab }) 
   await lab.command(lab.producer, lab.publisher, 'release', 'publish');
 });
 Then(
-  'the only uploads are the approved Payments and Orders versions, once each',
+  'the only uploads are the approved Payments and Inventory versions, once each',
   async ({ lab }) => {
     expect(uploadList(lab.last)).toEqual([
-      '/' + scoped(orders) + '@1.8.3',
+      '/' + scoped(inventory) + '@1.1.0',
       '/' + scoped() + '@3.0.0',
     ]);
-    expect(uploads(lab.last.hits).filter(accepted)).toHaveLength(2);
+    const acceptedUploads = uploads(lab.last.hits).filter(accepted);
+    expect(acceptedUploads).toHaveLength(2);
+    const inventoryUpload = acceptedUploads.find((h) => h.path === '/' + scoped(inventory))!;
+    const packed = readFileSync(join(lab.last.evidence, inventory + '.tgz'));
+    const { bytes } = await download(lab.registry, inventory, '1.1.0');
+    expect(inventoryUpload.upload!.equals(packed)).toBe(true);
+    expect(bytes.equals(packed)).toBe(true);
   }
 );
-Then('both are verified, Inventory is untouched and no tags are created', async ({ lab }) => {
+Then('both are verified, Orders is untouched and no tags are created', async ({ lab }) => {
   verified(lab.last, lab.r1);
   verified(lab.last, lab.r2);
-  expect((await download(lab.registry, inventory, '1.1.0')).bytes.equals(lab.archive)).toBe(true);
-  expect(writes(lab.last.hits).some((h) => h.path.includes(inventory))).toBe(false);
+  expect(lab.last.hits.some((hit) => archiveRead(hit, orders, '1.8.3'))).toBe(true);
+  expect((await download(lab.registry, orders, '1.8.3')).bytes.equals(lab.archive)).toBe(true);
+  expect(writes(lab.last.hits).some((h) => h.path.includes(orders))).toBe(false);
   expect(git(lab.remote, 'tag', '-l')).toBe('');
+  expect(git(lab.producer, 'tag', '-l')).toBe('');
 });
 Then('a fresh default plan succeeds with no outstanding work', async ({ lab }) => {
   await lab.command(lab.clone(), lab.registry.env('reader'), 'release', 'plan');
   expect(success(lab.report).pending).toEqual([]);
 });
+When(
+  'Checkout installs @acme\\/inventory-api@1.1.0 with npm in a clean workspace with an empty cache',
+  async ({ lab }) => {
+    lab.checkout = await consume(lab.registry, scoped(inventory) + '@1.1.0');
+  }
+);
+Then(
+  'the installed JSON Schema and both referenced files match the original R2 Git bytes',
+  async ({ lab }) => {
+    const dir = installed(lab.checkout, inventory);
+    expect(json(dir)).toMatchObject({
+      name: scoped(inventory),
+      version: '1.1.0',
+      contractual: {
+        contract: inventory,
+        entrypoint: 'schema.json',
+        type: 'json-schema',
+        formatVersion: '0.1.0',
+      },
+    });
+    expect(json(dir, 'contractual.json')).toMatchObject(manifest(lab.r2, inventory));
+    for (const path of inventoryFiles)
+      expect(readFileSync(join(dir, path))).toEqual(original(lab.r2, inventory, path));
+  }
+);
+Then(
+  'schema.json resolves through components\\/Stock.json to common\\/Count.json offline without Contractual',
+  async ({ lab }) => {
+    const dir = installed(lab.checkout, inventory);
+    const entry = json(dir, 'schema.json');
+    expect(entry.properties.stock.$ref).toBe('components/Stock.json');
+    const stock = json(dir, entry.properties.stock.$ref);
+    expect(stock.properties.count.$ref).toBe('../common/Count.json');
+    expect(json(join(dir, 'components'), stock.properties.count.$ref)).toEqual({
+      type: 'integer',
+      minimum: 0,
+    });
+  }
+);
 Given('Payments is restricted and exists at A under a reviewed approval', async ({ lab }) => {
   await lab.start();
   await seed(lab.registry, '2.4.0', payments, undefined, lab.approve({ [payments]: '2.4.0' }));

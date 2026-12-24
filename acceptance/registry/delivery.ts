@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import {
@@ -18,7 +18,7 @@ import {
   sha,
   source,
 } from './packages.js';
-import { type Attempt, type Lab, commit, git, state, success } from './lab.js';
+import { type Attempt, type Lab, commit, git, state, success, test } from './lab.js';
 import { accepted, archiveRead, uploads } from './verdaccio.js';
 
 export function original(approval: Approval, name: string, path: string) {
@@ -93,7 +93,16 @@ export function uploadList(attempt: Attempt) {
 // Stop at the boundary requested by the step. A standalone archive check can
 // perform all setup itself, while a complete run keeps one J4 set of bytes.
 export async function j4(lab: Lab, stage: 'setup' | 'plan' | 'publish' | 'install') {
+  // Playwright clears outputDir before each run, but keeps it on worker replacement.
+  // Never recreate a lost publication just to turn a later checkpoint green.
+  const output = test.info().project.outputDir;
+  const marker = join(output, 'j4-publication-started');
   if (!lab.registry) {
+    if (existsSync(marker)) {
+      throw Error(
+        'J4 checkpoint blocked: the previous worker ended after starting publication. Its evidence is unavailable.'
+      );
+    }
     await lab.start();
     const root = source(lab.producer, payments, '2.4.0');
     rmSync(join(root, 'package.json'));
@@ -113,6 +122,8 @@ export async function j4(lab: Lab, stage: 'setup' | 'plan' | 'publish' | 'instal
   if (lab.attempts.length === 2) {
     success(lab.attempts[0].result);
     success(lab.attempts[1].result);
+    mkdirSync(output, { recursive: true });
+    writeFileSync(marker, lab.r1.id, { flag: 'wx' });
     const attempt = await lab.publish(lab.r1, lab.checkout, lab.publisher);
     success(attempt.result);
     const packed = join(attempt.evidence, payments + '.tgz');

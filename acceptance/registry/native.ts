@@ -4,8 +4,6 @@ import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import { Given, When, Then } from './lab.js';
 import {
-  consume,
-  inventory,
   contractPath,
   installed,
   json,
@@ -100,17 +98,6 @@ Then('no Contractual lockfile or install step is involved', async ({ lab }) => {
     'package-lock.json',
     'package.json',
   ]);
-  // A clean native consumer can also open nested JSON Schema references.
-  await seed(lab.registry, '1.1.0', inventory);
-  const dir = installed(await consume(lab.registry, scoped(inventory) + '@1.1.0'), inventory);
-  const entry = json(dir, 'schema.json');
-  expect(entry.properties.stock.$ref).toBe('components/Stock.json');
-  const stock = json(dir, entry.properties.stock.$ref);
-  expect(stock.properties.count.$ref).toBe('../common/Count.json');
-  expect(json(join(dir, 'components'), stock.properties.count.$ref)).toEqual({
-    type: 'integer',
-    minimum: 0,
-  });
   expect(readdirSync(lab.reader.PATH!).sort()).toEqual(['git', 'node', 'npm']);
 });
 Given('Reporting can download @acme\\/payments-api at 2.4.0 from registry A', async ({ lab }) => {

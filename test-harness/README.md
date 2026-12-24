@@ -43,6 +43,10 @@ Run these commands separately. The new projects exercise behavior still under de
 
 Use Linux with Git, `strace`, npm and Docker for the full Playwright runs. Cache the local registry image first with `docker pull verdaccio/verdaccio:6.10.3`. The registry fixtures use disposable storage and local identities. They do not require a GitHub account or a public npm token.
 
+The lost-response recovery scenario starts with a changeset plan and applies it before approving the resulting Git tree. Its fixture passes verified PR numbers and full landed commits to the apply process in `CONTRACTUAL_VERIFIED_SOURCES`, keyed by local contract name. This input is provisional. It supplies attribution only and grants no approval or registry access. The retry must recover the same proposal and associations from Git without that input.
+
+The two-package publication, archive inspection and optional handoff share one isolated publication and installation. Any checkpoint can start the journey. If the worker loses the original evidence, report the dependent check as blocked instead of publishing again.
+
 Two cases need additional inputs. A missing input leaves the affected observation unverified.
 
 * `CONTRACTUAL_AMBIGUOUS_HISTORY` points to a self-contained Git bundle with a `main` branch. Two distinct first-parent introductions of `.contractual/release.json` must have the same three words and seven-character display prefix. The test checks that the complete approvals are distinct.

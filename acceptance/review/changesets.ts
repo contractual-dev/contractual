@@ -290,33 +290,47 @@ Then(
   ({ acme }) => acme.expectUnchanged()
 );
 Given(
-  /^Payments has a documentation patch, a matching npm version and OpenAPI 1\.0\.0 with synchronization (enabled|disabled)$/,
+  /^Payments OpenAPI info\.version is 1\.0\.0 with synchronization (enabled|disabled)$/,
   ({ acme }, setting) => {
     const config = acme.data('contractual.yaml');
     config.contracts[payments].syncVersion = setting === 'enabled';
     acme.write('contractual.yaml', stringify(config));
-    acme.write(document, stringify(api(payments, '1.0.0')));
+    const openapi = acme.data(document);
+    openapi.info.version = '1.0.0';
+    acme.write(document, stringify(openapi));
     acme.commit('Existing document declares its own version');
     acme.approve([payments, orders, inventory], 'quiet-summer-day');
-    patch(acme);
   }
 );
-Then('application reports the OpenAPI mismatch and preserves the whole state', ({ acme }) => {
-  expect(acme.result.status).not.toBe(0);
-  expect(acme.result.stderr).toMatch(/openapi|info\.version/i);
-  expect(acme.result.stderr).toContain(payments);
-  expect(acme.result.stderr).toMatch(/mismatch|sync|disagree/i);
-  acme.expectUnchanged();
+Given('Payments has a documentation patch and npm version 2.4.0', ({ acme }) => {
+  patch(acme);
+  expect(acme.data(root(payments) + 'version.json').version).toBe('2.4.0');
+  expect(acme.data(root(payments) + 'package.json').version).toBe('2.4.0');
+  expect(acme.data(document).info.version).toBe('1.0.0');
 });
-Then('application applies the patch to Payments and its npm manifest', ({ acme }) => {
-  success(acme.result);
-  expect(acme.data(root(payments) + 'version.json')).toEqual({ version: '2.4.1' });
-  expect(acme.data(root(payments) + 'package.json')).toEqual({
-    name: '@acme/payments-api',
-    version: '2.4.1',
-  });
-  expect(pending(acme.dir)).toEqual([]);
-});
+Then(
+  'the command exits with a nonzero status, reports the OpenAPI mismatch and makes no edits',
+  ({ acme }) => {
+    expect(acme.result.status).toBeGreaterThan(0);
+    expect(acme.result.stderr).toMatch(/openapi|info\.version/i);
+    expect(acme.result.stderr).toContain(payments);
+    expect(acme.result.stderr).toMatch(/mismatch|sync|disagree/i);
+    acme.expectUnchanged();
+    expect(acme.state()).toEqual(acme.before);
+  }
+);
+Then(
+  'the command succeeds and updates both Payments version.json and the npm package.json to 2.4.1',
+  ({ acme }) => {
+    success(acme.result);
+    expect(acme.data(root(payments) + 'version.json')).toEqual({ version: '2.4.1' });
+    expect(acme.data(root(payments) + 'package.json')).toEqual({
+      name: '@acme/payments-api',
+      version: '2.4.1',
+    });
+    expect(pending(acme.dir)).toEqual([]);
+  }
+);
 Then('the Payments OpenAPI document remains byte-for-byte unchanged', ({ acme }) =>
   expect(acme.read(document)).toBe(acme.before.files[document])
 );

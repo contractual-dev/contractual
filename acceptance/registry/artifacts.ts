@@ -4,12 +4,13 @@ import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'n
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import type { DataTable } from 'playwright-bdd';
-import { Given, When, Then, commit, failure, git, invoke, state, success } from './lab.js';
+import { Given, When, Then, commit, failure, git, state, success } from './lab.js';
 import { absent, approved, cleaned, j4, j4Consumer, original } from './delivery.js';
 import {
   contractPath,
   json,
   manifest,
+  npm,
   offline,
   payments,
   put,
@@ -79,23 +80,43 @@ Then(
 Then('no permanent dist directory, watcher or registry write is created', async ({ lab }) => {
   expect(existsSync(join(lab.producer, 'dist'))).toBe(false);
   const before = snapshot(lab.checkout);
-  rmSync(join(lab.producer, contractPath(), 'common/Currency.yaml'));
-  const broken = await invoke(
-    lab.producer,
-    lab.reader,
-    'package',
-    'export',
-    payments,
-    '--output',
-    join(lab.root, 'broken')
-  );
-  expect(broken.code).not.toBe(0);
-  expect(broken.stderr + broken.stdout).toContain('Currency.yaml');
+  appendFileSync(join(lab.producer, contractPath(), 'components/Money.yaml'), '# later edit\n');
   expect(snapshot(lab.checkout)).toEqual(before);
   expect(lab.requests).toHaveLength(0);
 });
 Given(
-  'an otherwise valid Payments package with an explicit npm files selection omitting common\\/Currency.yaml',
+  'Payments openapi.yaml references components\\/Money.yaml which references ..\\/common\\/Currency.yaml',
+  async ({ lab }) => {
+    await lab.start();
+    offline(source(lab.producer, payments, '2.4.0'));
+    commit(lab.producer, 'Complete Payments schema');
+    lab.checkout = join(lab.root, 'preview');
+  }
+);
+Given('common\\/Currency.yaml is missing from the workspace', async ({ lab }) => {
+  rmSync(join(lab.producer, contractPath(), 'common/Currency.yaml'));
+  lab.before = state(lab.producer, lab.remote);
+});
+Then(
+  'export fails with the reference chain from openapi.yaml through components\\/Money.yaml to common\\/Currency.yaml',
+  async ({ lab }) => {
+    const report = failure(lab.report, /common\/Currency\.yaml/);
+    expect(report).toMatchObject({ command: 'package export', success: false });
+    expect(lab.report.stderr).toMatch(
+      /openapi\.yaml[\s\S]*components\/Money\.yaml[\s\S]*common\/Currency\.yaml/
+    );
+    expect(lab.report.stderr).toMatch(/missing|unresolved|not found|cannot resolve|no such file/i);
+  }
+);
+Then(
+  'export makes no registry request and leaves the source and Git refs unchanged',
+  async ({ lab }) => {
+    expect(lab.requests).toHaveLength(0);
+    expect(state(lab.producer, lab.remote)).toEqual(lab.before);
+  }
+);
+Given(
+  'a valid Git approval for @acme\\/payments-api@2.4.0 at registry A with all referenced files present',
   async ({ lab }) => {
     await lab.start();
     lab.approve(
@@ -113,22 +134,56 @@ Given(
         },
       }
     );
-    offline(join(lab.producer, contractPath()));
+    lab.checkout = lab.clone();
+    expect(git(lab.checkout, 'rev-parse', 'HEAD')).toBe(lab.r1.commit);
+    expect(git(lab.remote, 'rev-parse', 'refs/tags/' + lab.r1.id)).toBe(lab.r1.commit);
+    expect(lab.r1.members[0].npm).toEqual({ name: '@acme/payments-api', registry: lab.registry.url });
+    offline(join(lab.checkout, contractPath()));
+  }
+);
+Given(
+  'the approved npm files selection excludes only the required common\\/Currency.yaml',
+  async ({ lab }) => {
+    const { files } = json(join(lab.checkout, contractPath()));
+    const omitted = lab.r1.members[0].files.filter(({ path }) => !files.includes(path));
+    expect(omitted.map(({ path }) => path)).toEqual(['common/Currency.yaml']);
+  }
+);
+Given(
+  'the publisher is authenticated with write access to A and the version is absent',
+  async ({ lab }) => {
+    expect(await npm(lab.checkout, lab.publisher, 'whoami')).toBe('publisher');
+    expect((await lab.registry.direct('/@acme%2fpayments-api', 'publisher')).status).toBe(404);
     await absent(lab, payments, '2.4.0');
   }
 );
-When('I request packaging for publication through the CLI', async ({ lab }) => {
-  await lab.publish();
+When('I run contractual release publish for that Payments approval', async ({ lab }) => {
+  await lab.publish(lab.r1, lab.checkout, lab.publisher);
 });
-Then('the command fails before any upload request', async ({ lab }) => {
-  failure(lab.report, /openapi\.yaml[\s\S]*components\/Money\.yaml[\s\S]*common\/Currency\.yaml/i);
+Then(
+  'publication fails because the npm files selection omits common\\/Currency.yaml',
+  async ({ lab }) => {
+    const report = failure(lab.report, /common\/Currency\.yaml/);
+    expect(report).toMatchObject({ command: 'release publish', success: false });
+    const diagnostic = lab.report.stderr.split(/\r?\n/).find(
+      (line) =>
+        line.includes('common/Currency.yaml') &&
+        /\bfiles\b|\bselection\b/i.test(line) &&
+        /omit|exclud|not (?:included|selected|covered)|does not include|must include|missing from/i.test(
+          line
+        )
+    );
+    expect(diagnostic, lab.report.stderr).toBeDefined();
+  }
+);
+Then('the registry receives no upload request', async ({ lab }) => {
   expect(writes(lab.requests)).toHaveLength(0);
 });
 Then('the registry has no new package version', async ({ lab }) => {
   await absent(lab, payments, '2.4.0');
 });
 Given(
-  'the J4 run "Checkout installs the two packages Acme reviewed together" provides its archive and installation evidence',
+  'the isolated J4 journey provides the publication and installation evidence for Payments and Orders',
   async ({ journey }) => {
     await j4(journey, 'install');
   }
@@ -274,19 +329,25 @@ Then(
 // H1 is conditional. Only a real receiver can qualify it. Publication by
 // itself supplies neither attachment approval nor a transfer verdict.
 Given(
-  'the J4 run exposes a real local handoff for the verified Payments archive',
+  'a real local handoff is available or this checkpoint remains unverified pending hosted qualification',
+  async ({ lab }) => {
+    const receiver = process.env.CONTRACTUAL_NATIVE_HANDOFF;
+    if (!receiver || !existsSync(receiver))
+      throw Error('Unverified H1: no local handoff receiver. Hosted qualification is pending.');
+    lab.original = { receiver };
+  }
+);
+Given(
+  'the isolated J4 journey provides the verified Payments archive for transfer',
   async ({ journey: j, lab }) => {
     await j4(j, 'install');
-    const receiver = process.env.CONTRACTUAL_NATIVE_HANDOFF;
-    if (!receiver)
-      throw Error('H1 unverified: no native handoff receiver is available for local qualification');
     const file = success(j.last.result).releases[0].contracts.find(
       (c: { name: string }) => c.name === payments
     )?.archivePath;
     expect(file, 'H1 requires an archive made available by the publishing job').toBeTruthy();
     lab.archive = readFileSync(file);
     expect(lab.archive.equals(j.archive)).toBe(true);
-    lab.original = { receiver, count: String(writes(j.requests).length) };
+    lab.original.count = String(writes(j.requests).length);
   }
 );
 When(

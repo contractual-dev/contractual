@@ -1,9 +1,28 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from '@playwright/test';
-import { Given, When, Then, commit, failure, git, state, success, type Lab } from './lab.js';
+import {
+  Given,
+  When,
+  Then,
+  commit,
+  failure,
+  git,
+  invoke,
+  state,
+  success,
+  type Lab,
+} from './lab.js';
 import { absent, approved, checkDefault, original, verified } from './delivery.js';
 import {
   consume,
@@ -38,14 +57,14 @@ async function independentlyVerify(lab: Lab, name: string) {
   return bytes;
 }
 Given(
-  'approval R1 covers multi-file Payments 3.0.0 and Orders 1.8.3 at registry A',
+  'an independently prepared R1 approves multi-file Payments 3.0.0 and Orders 1.8.3 at registry A',
   async ({ lab }) => {
     await lab.start();
     lab.approve({ [payments]: '3.0.0', [orders]: '1.8.3' });
   }
 );
 Given(
-  'both versions are absent, the group tag is valid and GitHub delivery is off',
+  /^both (?:versions are absent, the group tag is valid|approved versions are absent at A) and GitHub delivery is off$/,
   async ({ lab }) => {
     for (const m of lab.r1.members) await absent(lab, m.name, m.version);
     expect(git(lab.remote, 'rev-parse', 'refs/tags/' + lab.r1.id)).toBe(lab.r1.commit);
@@ -60,7 +79,7 @@ Given(
     lab.checkout = lab.clone();
     lab.before = state(lab.checkout, lab.remote);
     lab.original = snapshot(lab.publisher.HOME!);
-    expect(lab.requests).toHaveLength(0);
+    expect(writes(lab.requests)).toHaveLength(0);
   }
 );
 Given(
@@ -98,7 +117,7 @@ When('I interrupt Orders only after Payments has been uploaded and verified', as
   const write = hits.findIndex((h) => h.upload && h.path === '/' + scoped() && accepted(h));
   expect(write).toBeGreaterThanOrEqual(0);
   const read = hits.slice(write + 1, first).find((h) => archiveRead(h, payments, '3.0.0'));
-  expect(read?.completed).toBeLessThanOrEqual(first);
+  expect(read?.completed).toBeLessThanOrEqual(lab.requests.indexOf(hits[first]));
 });
 When(
   'I block every further registry request from that publisher until it exits',
@@ -267,18 +286,24 @@ Then(
   }
 );
 Then(
-  'the retry makes zero Payments uploads and {int} Orders upload attempts including rejected attempts',
-  async ({ lab }, count: number) => {
-    expect(uploads(lab.last.hits)).toHaveLength(count);
-    expect(orderWrites(lab.last.hits)).toHaveLength(count);
+  'the retry makes no Payments upload attempt and exactly one Orders upload attempt',
+  async ({ lab }) => {
+    expect(uploads(lab.last.hits)).toHaveLength(1);
+    expect(orderWrites(lab.last.hits)).toHaveLength(1);
   }
 );
+Then('the registry accepts the single Orders upload during the retry', async ({ lab }) => {
+  expect(orderWrites(lab.last.hits).filter(accepted)).toHaveLength(1);
+});
 Then(
-  'the registry accepts {int} Orders uploads during the retry',
-  async ({ lab }, count: number) => {
-    expect(orderWrites(lab.last.hits).filter(accepted)).toHaveLength(count);
+  'the retry makes no upload attempt for either package, including rejected attempts',
+  async ({ lab }) => {
+    expect(uploads(lab.last.hits)).toHaveLength(0);
   }
 );
+Then('the registry accepts no Orders uploads during the retry', async ({ lab }) => {
+  expect(orderWrites(lab.last.hits).filter(accepted)).toHaveLength(0);
+});
 Then(
   'R2, pending changesets, working files, ignored files, the index and refs are unchanged',
   async ({ lab }) => {
@@ -304,61 +329,208 @@ Then(
   async ({ lab }) => {
     verified(lab.last, lab.r1);
     expect(uploads(lab.last.hits)).toHaveLength(0);
-    if (lab.fault.startsWith('after')) await compareAppliedProposal(lab);
   }
 );
 
-// T2 has an independent proposal witness. Replay the earlier editing history
-// after the fault exercise so a proposal failure cannot hide a duplicate PUT.
-async function compareAppliedProposal(lab: Lab) {
-  const dir = lab.clone();
-  git(dir, 'switch', '--detach', lab.r1.commit + '^');
-  put(dir, 'contractual.yaml', git(lab.remote, 'show', lab.r1.commit + ':contractual.yaml') + '\n');
-  const oldPayments = source(dir, payments, '2.4.0');
-  const oldOrders = source(dir, orders, '1.8.2');
-  const metadata = json(oldOrders);
-  put(oldOrders, 'package.json', { ...metadata, description: 'Old Orders description' });
-  put(dir, '.contractual/release.json', {
-    producer: lab.remote,
-    words: 'previous-blue-river',
-    contracts: [payments, orders].map((name) => member(dir, name, lab.registry.url)),
-  });
-  commit(dir, 'Earlier approved contracts');
-  put(oldPayments, 'openapi.yaml', original(lab.r1, payments, 'openapi.yaml'));
-  put(oldOrders, 'package.json', metadata);
-  put(
-    dir,
-    '.contractual/changesets/payment.md',
-    '---\npayments-api: major\n---\nRemove the old operation\n'
-  );
-  put(
-    dir,
-    '.contractual/changesets/orders.md',
-    '---\norders-api: patch\n---\nUpdate package metadata\n'
-  );
-  commit(dir, 'Pending intent for both contracts');
-  const before = lab.requests.length;
-  const applied = await run(
-    process.env.CONTRACTUAL_NATIVE_CLI!,
-    ['changeset', 'apply', '-y'],
-    dir,
-    lab.registry.env('reader', ['git'])
-  );
-  expect(applied.code, applied.stderr).toBe(0);
-  const proposal = json(dir, '.contractual/release.json');
-  expect(proposal.producer).toBe(lab.remote);
-  expect(proposal.contracts).toHaveLength(2);
-  for (const expected of lab.r1.members) {
-    const actual = proposal.contracts.find((c: { name: string }) => c.name === expected.name);
-    expect(actual).toMatchObject({
-      name: expected.name,
-      version: expected.version,
-      type: expected.type,
-      entrypoint: expected.entrypoint,
-      files: expected.files,
-      digest: expected.digest,
-      npm: expected.npm,
+// T2 uses the writer's output throughout. The control tree exists only in
+// the harness and never supplies a release record or a publisher input.
+const record = '.contractual/release.json';
+const requests = [
+  { name: payments, version: '3.0.0', changeset: '.contractual/changesets/payments.md' },
+  { name: orders, version: '1.8.3', changeset: '.contractual/changesets/orders.md' },
+];
+Given(
+  'Payments 2.4.0 has a breaking change with major intent and Orders 1.8.2 has a documentation patch',
+  async ({ lab }) => {
+    await lab.start();
+    const dir = lab.producer;
+    const pay = source(dir, payments, '2.4.0');
+    const order = source(dir, orders, '1.8.2');
+    put(order, 'guide.md', '# Orders\n');
+    const docs = { documentation: { 'guide.md': 'docs/usage.md' }, syncVersion: false };
+    put(dir, 'contractual.yaml', {
+      release: { branch: 'main', tag: true, github: false },
+      contracts: { [payments]: { ...docs, license: 'LICENSE' }, [orders]: docs },
     });
+    put(dir, '.npmrc', '@acme:registry=' + lab.registry.url + '\n');
+    put(dir, record, {
+      producer: lab.remote,
+      words: 'previous-blue-river',
+      contracts: requests.map(({ name }) => member(dir, name, lab.registry.url)),
+    });
+    const base = commit(dir, 'Previous Acme approval');
+    git(dir, 'tag', base.slice(0, 7) + '-previous-blue-river');
+
+    const spec = json(pay, 'openapi.yaml');
+    expect(spec.paths['/legacy-payments'].get).toBeDefined();
+    delete spec.paths['/legacy-payments'];
+    put(pay, 'openapi.yaml', spec);
+    put(dir, requests[0].changeset, '---\npayments-api: major\n---\nRetire the legacy endpoint.\n');
+    const first = commit(dir, 'Retire legacy payments (#101)');
+    appendFileSync(join(dir, requests[0].changeset), 'Use the current Payments endpoint.\n');
+    const amendment = commit(dir, 'Amend the Payments migration instructions (#102)');
+    put(order, 'guide.md', '# Orders\nRead one order by ID.\n');
+    put(
+      dir,
+      requests[1].changeset,
+      '---\norders-api: patch\n---\nCorrect the Orders usage guide.\n'
+    );
+    const documentation = commit(dir, 'Correct the Orders guide (#103)');
+    git(dir, 'push', 'origin', 'main', '--tags');
+    lab.landed[payments] = [
+      { pr: 101, commit: first },
+      { pr: 102, commit: amendment },
+    ];
+    lab.landed[orders] = [{ pr: 103, commit: documentation }];
+
+    const control = mkdtempSync(join(lab.root, 'expected-'));
+    for (const { name, version } of requests) {
+      const path = join(control, contractPath(name));
+      cpSync(join(dir, contractPath(name)), path, { recursive: true });
+      put(path, 'version.json', { version });
+      put(path, 'package.json', { ...json(path), version });
+      lab.reviewed.push(member(control, name, lab.registry.url));
+    }
   }
-  expect(writes(lab.requests.slice(before))).toHaveLength(0);
+);
+Given(
+  'the verified source PRs and full landed commits include an amendment to Payments',
+  async ({ lab }) => {
+    for (const { name, changeset } of requests) {
+      const revisions = git(
+        lab.remote,
+        'log',
+        '--reverse',
+        '--format=%H',
+        'main',
+        '--',
+        changeset
+      ).split('\n');
+      expect(revisions).toEqual(lab.landed[name].map((s) => s.commit));
+      for (const { commit } of lab.landed[name]) expect(commit).toMatch(/^[a-f0-9]{40}$/);
+    }
+  }
+);
+When(
+  'I run "contractual changeset plan" and "contractual changeset apply" for those changes',
+  async ({ lab }) => {
+    const dir = lab.producer;
+    git(dir, 'switch', '-c', 'version-contracts');
+    const env = lab.registry.env('reader', ['git']);
+    const before = state(dir, lab.remote);
+    const plan = await invoke(dir, env, 'changeset', 'plan');
+    expect(state(dir, lab.remote)).toEqual(before);
+    // Provisional attribution input for apply only. Approval and publication
+    // authority still come exclusively from Git and isolated registry grants.
+    const applied = await run(
+      process.env.CONTRACTUAL_NATIVE_CLI!,
+      ['changeset', 'apply', '-y'],
+      dir,
+      { ...env, CONTRACTUAL_VERIFIED_SOURCES: JSON.stringify(lab.landed) }
+    );
+    expect(applied.code, applied.stderr).toBe(0);
+    lab.proposalBytes = readFileSync(join(dir, record));
+    const result = success(plan);
+    expect(result.contracts).toHaveLength(requests.length);
+    for (const { name, version } of requests)
+      expect(result.contracts).toContainEqual(expect.objectContaining({ name, version }));
+    expect(state(dir, lab.remote).refs).toBe(before.refs);
+    expect(git(lab.remote, 'show-ref', '--head')).toBe(before.remote);
+    expect(writes(lab.requests)).toHaveLength(0);
+  }
+);
+
+function checkAssociations(
+  lab: Lab,
+  contracts: { name: string; sources: { pr: number; commit: string }[] }[]
+) {
+  expect(contracts).toHaveLength(requests.length);
+  for (const { name, version } of requests) {
+    const found = contracts.find((item) => item.name === name);
+    expect(found).toMatchObject({ name, version });
+    expect(found!.sources).toHaveLength(lab.landed[name].length);
+    expect(found!.sources).toEqual(expect.arrayContaining(lab.landed[name]));
+  }
 }
+
+Then(
+  'the proposal records Payments 3.0.0 and Orders 1.8.3 at registry A with the original PR associations',
+  async ({ lab }) => {
+    const proposal = JSON.parse(lab.proposalBytes.toString());
+    expect(proposal.producer).toBe(lab.remote);
+    expect(proposal.words).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
+    checkAssociations(lab, proposal.contracts);
+    for (const [index, expected] of lab.reviewed.entries()) {
+      const changeset = requests[index].changeset;
+      expect(existsSync(join(lab.producer, changeset))).toBe(false);
+      expect(member(lab.producer, expected.name, lab.registry.url)).toEqual(expected);
+      expect(proposal.contracts).toContainEqual(
+        expect.objectContaining({ ...expected, changesets: [changeset] })
+      );
+    }
+  }
+);
+When('I land the exact proposal and reviewed files on the authorized branch', async ({ lab }) => {
+  const dir = lab.producer;
+  const draft = commit(dir, 'Review the generated proposal');
+  lab.proposalTree = git(dir, 'rev-parse', draft + '^{tree}');
+  git(dir, 'switch', 'main');
+  git(dir, 'merge', '--squash', 'version-contracts');
+  const sha = commit(dir, 'Approve the reviewed Payments and Orders versions');
+  git(dir, 'push', 'origin', 'main');
+  const id = sha.slice(0, 7) + '-' + JSON.parse(lab.proposalBytes.toString()).words;
+  lab.approvals.push({ producer: lab.remote, id, commit: sha, members: lab.reviewed });
+});
+function checkApprovedTree(lab: Lab, dir: string) {
+  const sha = lab.r1.commit;
+  expect(git(dir, 'rev-parse', sha + '^{tree}')).toBe(lab.proposalTree);
+  const bytes = execFileSync('git', ['show', sha + ':' + record], {
+    cwd: dir,
+    env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+  });
+  expect(bytes.equals(lab.proposalBytes)).toBe(true);
+  checkAssociations(lab, JSON.parse(bytes.toString()).contracts);
+}
+Then(
+  'the approval R1 contains the unmodified proposal bytes and reviewed inputs',
+  async ({ lab }) => {
+    expect(git(lab.remote, 'rev-parse', 'refs/heads/main')).toBe(lab.r1.commit);
+    checkApprovedTree(lab, lab.remote);
+    for (const item of lab.reviewed) {
+      for (const file of item.files) {
+        const sourcePath = file.path === 'docs/usage.md' ? 'guide.md' : file.path;
+        expect(sha(original(lab.r1, item.name, sourcePath))).toBe(file.sha256);
+      }
+    }
+  }
+);
+Given('the group tag for R1 points to that full approval commit', async ({ lab }) => {
+  git(lab.producer, 'tag', lab.r1.id, lab.r1.commit);
+  git(lab.producer, 'push', 'origin', 'refs/tags/' + lab.r1.id);
+  expect(git(lab.remote, 'rev-parse', 'refs/tags/' + lab.r1.id)).toBe(lab.r1.commit);
+});
+When('I inspect R1 from the fresh clone after the retry', async ({ lab }) => {
+  expect(json(lab.checkout, record).words).toBe(lab.r2.id.slice(8));
+  await lab.command(
+    lab.checkout,
+    lab.registry.env('reader', ['git']),
+    'release',
+    'inspect',
+    lab.r1.id
+  );
+});
+Then(
+  'R1 still identifies the exact applied proposal and each original PR and full landed commit',
+  async ({ lab }) => {
+    const report = success(lab.report);
+    expect(report).toMatchObject({
+      releaseId: lab.r1.id,
+      approvalSha: lab.r1.commit,
+      producer: lab.remote,
+    });
+    checkAssociations(lab, report.contracts);
+    checkApprovedTree(lab, lab.checkout);
+    expect(writes(lab.last.hits)).toHaveLength(0);
+    expect(state(lab.checkout, lab.remote)).toEqual(lab.before);
+  }
+);
