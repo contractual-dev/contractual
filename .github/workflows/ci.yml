@@ -1,7 +1,6 @@
 name: Continuous Integration
 on:
   pull_request:
-    branches: [next, 'feat/go-*', test/acceptance-features, test/executable-acceptance, test/project-status-acceptance]
   push:
     branches: [next]
 permissions:
