@@ -3,7 +3,8 @@ Feature: Publish only the approved work to the reviewed npm registry
   Acme uses isolated Git and Verdaccio. The CLI uses native npm when available.
   GitHub delivery is off. Registry requests and accepted writes are observed separately.
 
-  # This is J4's single successful group publication. N2 checks the same Payments install.
+  # J4, N2 and the conditional handoff share one isolated publication and install.
+  # Any checkpoint can start the journey alone, regardless of selection or execution order.
   @C19 @C20 @C21 @G4
   Scenario: Checkout installs the two packages Acme reviewed together
     Given the reviewed setup commit on the authorized branch approves these first npm publications at A
@@ -41,15 +42,19 @@ Feature: Publish only the approved work to the reviewed npm registry
     Given tagging is disabled and the authorized branch contains three tagless approvals at A
       | approval | package             | version | registry evidence |
       | R1       | @acme/payments-api  | 3.0.0   | absent            |
-      | R2       | @acme/orders-api    | 1.8.3   | absent            |
-      | R3       | @acme/inventory-api | 1.1.0   | verified match    |
+      | R2       | @acme/inventory-api | 1.1.0   | absent            |
+      | R3       | @acme/orders-api    | 1.8.3   | verified match    |
+    And Inventory is a JSON Schema with nested references from schema.json through Stock.json to Count.json
     When I run "contractual release plan" with no selection and again for R1
     Then the first plan shows work for R1 and R2 only and the second shows R1 only
     And both plans leave the repository, tags and registry unchanged
     When I run "contractual release publish" without a selection
-    Then the only uploads are the approved Payments and Orders versions, once each
-    And both are verified, Inventory is untouched and no tags are created
+    Then the only uploads are the approved Payments and Inventory versions, once each
+    And both are verified, Orders is untouched and no tags are created
     And a fresh default plan succeeds with no outstanding work
+    When Checkout installs @acme/inventory-api@1.1.0 with npm in a clean workspace with an empty cache
+    Then the installed JSON Schema and both referenced files match the original R2 Git bytes
+    And schema.json resolves through components/Stock.json to common/Count.json offline without Contractual
 
   @C20 @C21 @N3
   Scenario: Reporting cannot confirm whether an approved version exists
