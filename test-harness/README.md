@@ -23,6 +23,33 @@ pnpm test:e2e --project=project-status
 
 CI runs this command after the unit tests and regressions against the same native CLI. Each scenario uses its own checkout and runs the binary directly without Node or npm on its path. The tests monitor network attempts and save command output and system call traces under `acceptance/dist/results/<test>/`.
 
+## Next-beta acceptance tests
+
+The [features](../acceptance/features) describe both current and planned behavior. Generate all four Playwright projects to check for missing step definitions. This checks bindings only.
+
+```sh
+pnpm exec bddgen --config acceptance/playwright.config.ts
+```
+
+Run these commands separately. The new projects exercise behavior still under development and return a nonzero exit when it is missing.
+
+| Command | Scope |
+| --- | --- |
+| `pnpm test:e2e --project=review` | Local maintenance, review, changesets, prereleases, CLI compatibility and Git approval history |
+| `pnpm test:e2e --project=registry` | Package files, native npm use, discovery, publication, concurrency and recovery |
+| `go test ./internal/...` | Available in-memory decisions |
+| `go test -tags beta_drift ./internal/workspace -run TestVersionDrift` | Detect drift against the current workspace inspector |
+| `go test -tags beta_integration ./internal/...` | Test-first calls to the proposed [Go decision functions](../internal/ACCEPTANCE.md). Compilation requires the corresponding product APIs. |
+
+Use Linux with Git, `strace`, npm and Docker for the full Playwright runs. Cache the local registry image first with `docker pull verdaccio/verdaccio:6.10.3`. The registry fixtures use disposable storage and local identities. They do not require a GitHub account or a public npm token.
+
+Two cases need additional inputs. A missing input leaves the affected observation unverified.
+
+* `CONTRACTUAL_AMBIGUOUS_HISTORY` points to a self-contained Git bundle with a `main` branch. Two distinct first-parent introductions of `.contractual/release.json` must have the same three words and seven-character display prefix. The test checks that the complete approvals are distinct.
+* `CONTRACTUAL_NATIVE_HANDOFF` points to a trusted local receiver for the optional GitHub archive transfer. The proposed test interface runs it without arguments in a fresh clone with `payments-api-2.4.0.tgz` at the root. It must report the release ID, full commit, SHA-256 and acceptance in JSON, and reject missing or changed bytes. The receiver interface remains provisional.
+
+Keep the result of a failed prerequisite separate from a failed product assertion. For example, an unsupported release command gives no evidence about what happens after an interrupted upload. A passing generation check does not establish that any command ran.
+
 ## Writing tests
 
 Vitest discovers unit tests under `packages/` using the [project configuration](../vitest.config.ts). The [native import mapping](config.ts) resolves runtime imports to [test adapters](adapters) that call the Go test bridge.

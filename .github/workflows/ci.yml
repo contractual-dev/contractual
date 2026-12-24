@@ -57,6 +57,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Validate Gherkin features
         run: pnpm dlx gherkin-refine@1.4.8 acceptance/features
+      - run: pnpm exec bddgen --config acceptance/playwright.config.ts
       - name: Build the shipping CLI and test-only bridge
         shell: bash
         run: |

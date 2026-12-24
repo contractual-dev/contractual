@@ -38,7 +38,7 @@ type Result = { status: number; stdout: string; stderr: string };
 
 export class Project {
   readonly dir: string;
-  private readonly env: NodeJS.ProcessEnv;
+  protected readonly env: NodeJS.ProcessEnv;
   private readonly checks: {
     before: ReturnType<typeof snapshot>;
     after: ReturnType<typeof snapshot>;
@@ -49,7 +49,8 @@ export class Project {
 
   constructor(
     private root: string,
-    private info: TestInfo
+    private info: TestInfo,
+    private checkoutLabel?: string
   ) {
     this.dir = join(root, 'checkout');
     this.env = {
@@ -65,14 +66,15 @@ export class Project {
     };
   }
 
-  init() {
+  init(source?: string, options: string[] = []) {
     mkdirSync(this.env.PATH!);
     symlinkSync(
       execFileSync('which', ['git'], { encoding: 'utf8' }).trim(),
       join(this.env.PATH!, 'git')
     );
     mkdirSync(this.dir);
-    this.git('init', '--quiet', '--initial-branch=main', '--template=');
+    if (source) this.git('clone', '--quiet', '--template=', ...options, source, '.');
+    else this.git('init', '--quiet', '--initial-branch=main', '--template=');
     mkdirSync(join(this.dir, '.git/info'), { recursive: true });
     writeFileSync(join(this.dir, '.git/info/exclude'), 'node_modules/\n');
   }
@@ -87,8 +89,8 @@ export class Project {
     this.tracer = execFileSync('which', ['strace'], { encoding: 'utf8' }).trim();
   }
 
-  private git(...args: string[]) {
-    execFileSync('git', args, { cwd: this.dir, env: this.env });
+  git(...args: string[]) {
+    return execFileSync('git', args, { cwd: this.dir, env: this.env, encoding: 'utf8' }).trim();
   }
 
   private prepare(args: string[]) {
@@ -98,7 +100,7 @@ export class Project {
     }
     const cli = process.env.CONTRACTUAL_NATIVE_CLI;
     if (!cli) throw new Error('Native CLI required for workspace checks');
-    if (!this.checks.length) {
+    if (!this.checkoutLabel && !this.checks.length) {
       this.git('add', '--all');
       this.git(
         '-c',
@@ -112,7 +114,9 @@ export class Project {
     }
 
     const before = snapshot(this.root);
-    const output = this.info.outputPath('status-' + (this.checks.length + 1));
+    const output = this.info.outputPath(
+      (this.checkoutLabel ?? 'status') + '-' + (this.checks.length + 1)
+    );
     // Deny every network syscall even if the CLI swallows the error. Follow descendants.
     const traced = [
       '-f',
@@ -201,6 +205,18 @@ export class Project {
     const [status, signal] = await closed;
     if (status === null) throw new Error('CLI terminated by ' + signal);
     finish({ ...result, status });
+  }
+
+  expectNoFetch() {
+    expect(this.checks.length).toBeGreaterThan(0);
+    for (const { trace } of this.checks)
+      expect(trace.join('\n')).not.toMatch(/"(?:fetch|pull|git-fetch|git-upload-pack)"/);
+  }
+
+  expectNoPackageTools() {
+    expect(this.checks.length).toBeGreaterThan(0);
+    for (const { trace } of this.checks)
+      expect(trace.join('\n')).not.toMatch(/execve\("[^"]*\/(?:npm|node|npx|gh)"/);
   }
 
   expectOffline(count: number) {

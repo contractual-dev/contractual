@@ -244,6 +244,8 @@ async function runLane(lane, env, launcher) {
     return runTool(['vitest', 'run', '--config', 'test-harness/vitest.config.ts'], env);
   }
   const config = ['--config', 'acceptance/playwright.config.ts'];
+  const project = process.argv[3] ?? '--project=regression';
+  env.CONTRACTUAL_BDD_PROJECT = project.split('=')[1];
   const generated = await runTool(['bddgen', ...config], env);
   if (generated || interrupted) return generated || 1;
   for (const [file, digest] of [
@@ -254,15 +256,22 @@ async function runLane(lane, env, launcher) {
       throw new Error(`Native CLI launcher changed during test generation: ${file}`);
     }
   }
-  const project = process.argv[3] ?? '--project=regression';
-  return runTool(['playwright', 'test', ...config, project], env);
+  return runTool(['playwright', 'test', ...config, project, ...process.argv.slice(4)], env);
 }
 
 async function main() {
   const lane = process.argv[2] ?? 'all';
-  const statusOnly = lane === 'e2e' && process.argv[3] === '--project=project-status';
-  if (!['unit', 'e2e', 'all'].includes(lane) || process.argv.length > (statusOnly ? 4 : 3)) {
-    throw new Error('Usage: node test-harness/run.mjs [unit|e2e [--project=project-status]|all]');
+  const selected =
+    lane === 'e2e' && /^--project=(project-status|review|registry)$/.test(process.argv[3]);
+  const filtered =
+    selected && ['--grep', '--grep-invert'].includes(process.argv[4]) && process.argv.length === 6;
+  if (
+    !['unit', 'e2e', 'all'].includes(lane) ||
+    (!filtered && process.argv.length > (selected ? 4 : 3))
+  ) {
+    throw new Error(
+      'Usage: node test-harness/run.mjs [unit|e2e [--project=project-status|review|registry [--grep|--grep-invert pattern]]|all]'
+    );
   }
   mkdirSync(outputRoot, { recursive: true });
   const lock = path.join(outputRoot, 'harness.lock');
