@@ -41,7 +41,7 @@ Run these commands separately. The new projects exercise behavior still under de
 | `go test -tags beta_drift ./internal/workspace -run TestVersionDrift` | Detect drift against the current workspace inspector |
 | `go test -tags beta_integration ./internal/...` | Test-first calls to the proposed [Go decision functions](../internal/ACCEPTANCE.md). Compilation requires the corresponding product APIs. |
 
-Use Linux with Git, `strace`, npm and Docker for the full Playwright runs. Cache the local registry image first with `docker pull verdaccio/verdaccio:6.10.3`. The registry fixtures use disposable storage and local identities. They do not require a GitHub account or a public npm token.
+Use Linux with Git, `strace`, npm and Docker for the full Playwright runs. Cache the local registry image first with `docker pull verdaccio/verdaccio:6.10.3`. Each disposable registry registers its four test identities through Verdaccio, which stores salted bcrypt hashes. The npm clients receive tokens from that registry. No GitHub account or public npm token is needed.
 
 The lost-response recovery scenario starts with a changeset plan and applies it before approving the resulting Git tree. Its fixture passes verified PR numbers and full landed commits to the apply process in `CONTRACTUAL_VERIFIED_SOURCES`, keyed by local contract name. This input is provisional. It supplies attribution only and grants no approval or registry access. The retry must recover the same proposal and associations from Git without that input.
 

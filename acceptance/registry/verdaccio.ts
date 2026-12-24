@@ -200,7 +200,7 @@ export class Registry {
   }
 
   // Let Verdaccio salt and hash the four disposable passwords in tmpfs.
-  // Use its issued bearer tokens so request timing excludes bcrypt checks.
+  // The isolated npm clients receive only the registry-issued bearer tokens.
   private async registerAccounts() {
     for (const name of accounts) {
       const password = randomUUID();
