@@ -92,6 +92,11 @@ export class Registry {
   readonly secrets: string[] = [];
   readonly latest: (string | undefined)[] = [];
   readonly server = createServer((req, res) => {
+    // Only the private Docker connection can reach Verdaccio during setup.
+    if (this.auth.size !== accounts.length) {
+      res.writeHead(503).end();
+      return;
+    }
     if (req.url?.startsWith('http')) {
       this.external.push(new URL(req.url).hostname);
       res.writeHead(403).end();
@@ -133,18 +138,18 @@ export class Registry {
       this.server.once('error', reject).listen(0, '127.0.0.1', resolve)
     );
     const conf = mkdtempSync(join(this.root, 'conf-'));
-    const users = accounts.map((name) => {
-      const password = randomUUID();
-      const token = Buffer.from(name + ':' + password).toString('base64');
-      this.auth.set(name, 'Basic ' + token);
-      this.secrets.push(password, token);
-      return name + ':{SHA}' + createHash('sha1').update(password).digest('base64');
-    });
     const config = {
       storage: '/verdaccio/storage',
       uplinks: {},
       web: { enabled: false },
-      auth: { htpasswd: { file: '/verdaccio/conf/htpasswd', max_users: -1 } },
+      auth: {
+        htpasswd: {
+          file: '/verdaccio/storage/htpasswd',
+          algorithm: 'bcrypt',
+          rounds: 12,
+          max_users: accounts.length,
+        },
+      },
       packages: {
         '**': {
           access: 'reader publisher second',
@@ -155,7 +160,6 @@ export class Registry {
       log: { type: 'stdout', format: 'pretty', level: 'error' },
       listen: '127.0.0.1:4873',
     };
-    writeFileSync(join(conf, 'htpasswd'), users.join('\n') + '\n', { mode: 0o644 });
     writeFileSync(join(conf, 'config.yaml'), JSON.stringify(config), { mode: 0o644 });
     // The bind mount is the only path the isolated registry can read on the host.
     chmodSync(conf, 0o755);
@@ -179,8 +183,11 @@ export class Registry {
     ).trim();
     for (let i = 0; i < 40; i++) {
       await delay(250);
-      const ping = await this.direct('/-/ping').catch(() => undefined);
+      const ping = await this.exchange('/-/ping', 'GET', {}, Buffer.alloc(0)).catch(
+        () => undefined
+      );
       if (ping?.status === 200) {
+        await this.registerAccounts();
         const allowed = await this.direct('/@acme%2fpayments-api');
         const denied = await this.direct('/@acme%2fpayments-api', 'denied');
         if (allowed.status === 404 && [401, 403].includes(denied.status)) return;
@@ -190,6 +197,25 @@ export class Registry {
       }
     }
     throw Error('Offline Verdaccio was not ready');
+  }
+
+  // Let Verdaccio salt and hash the four disposable passwords in tmpfs.
+  // Use its issued bearer tokens so request timing excludes bcrypt checks.
+  private async registerAccounts() {
+    for (const name of accounts) {
+      const password = randomUUID();
+      const reply = await this.exchange(
+        '/-/user/org.couchdb.user:' + name,
+        'PUT',
+        { 'content-type': 'application/json' },
+        Buffer.from(JSON.stringify({ name, password }))
+      );
+      const { token } = JSON.parse(reply.body.toString());
+      if (reply.status !== 201 || typeof token !== 'string' || !token)
+        throw Error('Verdaccio could not provision ' + name + ' (HTTP ' + reply.status + ')');
+      this.auth.set(name, 'Bearer ' + token);
+      this.secrets.push(password, token);
+    }
   }
 
   env(actor: Actor, tools?: string[]) {
@@ -205,8 +231,8 @@ export class Registry {
         this.url +
         '\n' +
         this.url.slice(5) +
-        ':_auth=' +
-        this.auth.get(actor)!.slice(6) +
+        ':_authToken=' +
+        this.auth.get(actor)!.slice('Bearer '.length) +
         '\n',
       { mode: 0o600 }
     );
