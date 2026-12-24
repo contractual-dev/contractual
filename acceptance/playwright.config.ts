@@ -16,7 +16,7 @@ export default defineConfig({
     }),
     defineBddProject({
       name: 'project-status',
-      features: 'features/project-status.feature',
+      features: ['features/project-status.feature', 'features/workspace-setup.feature'],
       steps,
       outputDir: 'dist/features-gen/project-status',
       missingSteps: 'fail-on-gen',

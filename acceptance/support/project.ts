@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import {
   lstatSync,
@@ -35,7 +36,7 @@ function snapshot(root: string) {
 
 type Result = { status: number; stdout: string; stderr: string };
 
-class Project {
+export class Project {
   readonly dir: string;
   private readonly env: NodeJS.ProcessEnv;
   private readonly checks: {
@@ -82,7 +83,7 @@ class Project {
   }
 
   monitor() {
-    if (process.platform !== 'linux') throw new Error('Project status requires Linux with strace');
+    if (process.platform !== 'linux') throw new Error('Workspace checks require Linux with strace');
     this.tracer = execFileSync('which', ['strace'], { encoding: 'utf8' }).trim();
   }
 
@@ -90,9 +91,13 @@ class Project {
     execFileSync('git', args, { cwd: this.dir, env: this.env });
   }
 
-  run(args: string[]): Result {
+  private prepare(args: string[]) {
+    if (!this.tracer) {
+      this.isolate();
+      this.monitor();
+    }
     const cli = process.env.CONTRACTUAL_NATIVE_CLI;
-    if (!cli || !this.tracer) throw new Error('Native CLI and strace required for project status');
+    if (!cli) throw new Error('Native CLI required for workspace checks');
     if (!this.checks.length) {
       this.git('add', '--all');
       this.git(
@@ -109,42 +114,85 @@ class Project {
     const before = snapshot(this.root);
     const output = this.info.outputPath('status-' + (this.checks.length + 1));
     // Deny every network syscall even if the CLI swallows the error. Follow descendants.
-    const run = spawnSync(
-      this.tracer,
-      [
-        '-f',
-        '-qq',
-        '-o',
-        output + '.trace',
-        '-e',
-        'signal=none',
-        '-e',
-        'trace=%network,execve',
-        '-e',
-        'inject=%network:error=ENETUNREACH',
-        '--',
-        cli,
-        ...args,
-      ],
-      {
-        cwd: this.dir,
-        env: this.env,
-        encoding: 'utf8',
-        timeout: 5000,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }
-    );
+    const traced = [
+      '-f',
+      '-qq',
+      '-o',
+      output + '.trace',
+      '-e',
+      'signal=none',
+      '-e',
+      'trace=%network,execve',
+      '-e',
+      'inject=%network:error=ENETUNREACH',
+      '--',
+      cli,
+      ...args,
+    ];
+    const options = { cwd: this.dir, env: this.env, timeout: 5000 };
+    const finish = (result: Result) => {
+      this.result = result;
+      writeFileSync(output + '.json', JSON.stringify(result));
+      const trace = readFileSync(output + '.trace', 'utf8')
+        .trim()
+        .split('\n');
+      if (!/execve\(.*= 0$/.test(trace[0]))
+        throw new Error('Native CLI was not traced: ' + result.stderr);
+      this.checks.push({ before, after: snapshot(this.root), trace });
+    };
+    return { traced, options, finish };
+  }
+
+  run(args: string[]): Result {
+    const { traced, options, finish } = this.prepare(args);
+    const run = spawnSync(this.tracer, traced, {
+      ...options,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     if (run.error) throw run.error;
-    if (run.status === null) throw new Error('Project status terminated by ' + run.signal);
-    this.result = { status: run.status, stdout: run.stdout, stderr: run.stderr };
-    writeFileSync(output + '.json', JSON.stringify(this.result));
-    const trace = readFileSync(output + '.trace', 'utf8')
-      .trim()
-      .split('\n');
-    if (!/execve\(.*= 0$/.test(trace[0]))
-      throw new Error('Native CLI was not traced: ' + run.stderr);
-    this.checks.push({ before, after: snapshot(this.root), trace });
+    if (run.status === null) throw new Error('CLI terminated by ' + run.signal);
+    finish({ status: run.status, stdout: run.stdout, stderr: run.stderr });
     return this.result;
+  }
+
+  // Keep stdin open across Gherkin steps so the test can inspect a prompt before replying.
+  private session?: ReturnType<Project['start']>;
+  private start(args: string[]) {
+    const { traced, options, finish } = this.prepare(args);
+    const child = spawn(this.tracer, traced, options);
+    const result = { status: -1, stdout: '', stderr: '' };
+    child.stdout.setEncoding('utf8').on('data', (text) => {
+      result.stdout += text;
+    });
+    child.stderr.setEncoding('utf8').on('data', (text) => {
+      result.stderr += text;
+    });
+    return { child, result, finish, closed: once(child, 'close') };
+  }
+
+  begin(args: string[]) {
+    this.session = this.start(args);
+  }
+
+  async prompt(pattern: RegExp) {
+    const { child, result } = this.session!;
+    await expect.poll(() => result.stdout + result.stderr, { timeout: 3000 }).toMatch(pattern);
+    expect(child.exitCode, 'CLI exited before the answer').toBeNull();
+  }
+
+  answer(line: string) {
+    this.session!.child.stdin.write(line + '\n');
+  }
+
+  async complete(line?: string) {
+    if (!this.session) return;
+    const { child, result, closed, finish } = this.session!;
+    child.stdin.end(line === undefined ? undefined : line + '\n');
+    this.session = undefined;
+    const [status, signal] = await closed;
+    if (status === null) throw new Error('CLI terminated by ' + signal);
+    finish({ ...result, status });
   }
 
   expectOffline(count: number) {
@@ -174,12 +222,17 @@ class Project {
 export const test = base.extend<{ project: Project }>({
   project: async ({}, use, info) => {
     const root = createTempRepo();
+    const project = new Project(root.dir, info);
     try {
-      await use(new Project(root.dir, info));
+      await use(project);
     } finally {
-      root.cleanup();
+      try {
+        await project.complete();
+      } finally {
+        root.cleanup();
+      }
     }
   },
 });
 
-export const { Given, When, Then } = createBdd(test, { tags: '@C02' });
+export const { Given, When, Then } = createBdd(test, { tags: '@cli and @J1' });
