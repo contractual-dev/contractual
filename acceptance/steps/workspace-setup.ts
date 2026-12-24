@@ -70,7 +70,7 @@ function expectUnattended(project: Project) {
 
 async function declineNpm(project: Project, answer: string) {
   project.answer(answer);
-  await project.prompt(/\bnpm\b/i);
+  await project.prompt(/\bnpm\b.*(?:\?|[yn]\/[yn])/i);
   await project.complete('n');
 }
 
@@ -227,14 +227,18 @@ function listed(project: Project) {
   expect(rows).toHaveLength(2);
   const payment = rows.find((line) => /\bpayments-api\b/.test(line));
   const order = rows.find((line) => /\borders-api\b/.test(line));
-  expect(payment).toMatch(/\b2\.4\.0(?![\w.+-])/);
-  expect(order).toMatch(/\b1\.8\.2(?![\w.+-])/);
+  expect(payment).not.toBe(order);
+  expect(payment).toMatch(/(?<![\w.+-])2\.4\.0(?![\w.+-])/);
+  expect(order).toMatch(/(?<![\w.+-])1\.8\.2(?![\w.+-])/);
   expect(order).toMatch(/git-only/i);
+  expect(order).not.toMatch(/@[\w.-]+\//);
   return payment;
 }
 
 Then('only Payments and Orders appear, with npm enabled only for Payments', ({ project }) => {
-  expect(listed(project)).toContain('@acme/payments-api');
+  const payment = listed(project);
+  expect(payment).toContain('@acme/payments-api');
+  expect(payment).not.toMatch(/git-only/i);
 });
 
 When('I remove the Payments manifest and list the contracts again', ({ project }) => {
@@ -244,7 +248,7 @@ When('I remove the Payments manifest and list the contracts again', ({ project }
 
 Then('Payments remains at 2.4.0 and both contracts are Git-only', ({ project }) => {
   expect(listed(project)).toMatch(/git-only/i);
-  expect(project.result.stdout).not.toContain('@acme/payments-api');
+  expect(project.result.stdout).not.toMatch(/@[\w.-]+\//);
   expectVersion(project, payments, '2.4.0');
 });
 

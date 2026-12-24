@@ -168,7 +168,8 @@ export class Project {
     child.stderr.setEncoding('utf8').on('data', (text) => {
       result.stderr += text;
     });
-    return { child, result, finish, closed: once(child, 'close') };
+    const cursor = { stdout: 0, stderr: 0 };
+    return { child, result, finish, cursor, closed: once(child, 'close') };
   }
 
   begin(args: string[]) {
@@ -176,13 +177,20 @@ export class Project {
   }
 
   async prompt(pattern: RegExp) {
-    const { child, result } = this.session!;
-    await expect.poll(() => result.stdout + result.stderr, { timeout: 3000 }).toMatch(pattern);
+    const { child, result, cursor } = this.session!;
+    await expect
+      .poll(() => result.stdout.slice(cursor.stdout) + result.stderr.slice(cursor.stderr), {
+        timeout: 3000,
+      })
+      .toMatch(pattern);
     expect(child.exitCode, 'CLI exited before the answer').toBeNull();
   }
 
   answer(line: string) {
-    this.session!.child.stdin.write(line + '\n');
+    const { child, result, cursor } = this.session!;
+    cursor.stdout = result.stdout.length;
+    cursor.stderr = result.stderr.length;
+    child.stdin.write(line + '\n');
   }
 
   async complete(line?: string) {
