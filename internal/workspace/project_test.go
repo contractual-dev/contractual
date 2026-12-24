@@ -3,11 +3,13 @@
 package workspace
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
 
+// I1, C02, workspace-discovery.feature — several services can consume the same package.
 func TestMixedConsumers(t *testing.T) {
 	project, err := Inspect(fstest.MapFS{
 		"contractual.yaml": {Data: []byte(`services:
@@ -24,11 +26,20 @@ func TestMixedConsumers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(project.Services) != 3 || len(project.Contracts) != 1 || project.Contracts[0].Name != "payments-api" {
-		t.Fatalf("expected three services and only the local Payments contract, got %+v", project)
+	want := Project{
+		Services: []Service{
+			{Name: "billing", Provides: []string{"payments-api"}},
+			{Name: "checkout", Consumes: []string{"payments-api", "@acme/inventory-api"}},
+			{Name: "reporting", Consumes: []string{"@acme/inventory-api"}},
+		},
+		Contracts: []Contract{{Name: "payments-api", Type: "openapi", Entrypoint: "openapi.json", Version: "2.4.0"}},
+	}
+	if !reflect.DeepEqual(project, want) {
+		t.Fatalf("expected one Git-only contract and shared external consumption, got %+v", project)
 	}
 }
 
+// I1, C02, workspace-discovery.feature — invalid service declarations.
 func TestInvalidServiceDeclarations(t *testing.T) {
 	contracts := []Contract{{Name: "payments-api"}}
 	for _, tt := range []struct {
