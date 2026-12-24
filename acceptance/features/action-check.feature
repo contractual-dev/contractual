@@ -19,10 +19,21 @@ Feature: Give reviewers an accurate check for the current PR head
   Scenario: Automatic changeset creation preserves compatibility
     Given a trusted same-repository feature PR is eligible for automatic changesets
     And its workflow omits auto-changeset and permits branch writes
-    When an automatic changeset commit succeeds
-    Then changeset-created is true
-    And the result for the previous head cannot clear the new head
-    And a fresh check is required for the actual commit
+    And the checked head 6da20bc adds GET /refunds without a changeset describing the addition
+    When the Action receives this structural change
+    Then it verifies that the PR still points at the full checked commit
+    And it requests one changeset commit for GET /refunds against that exact head
+    When the requested commit succeeds and advances the PR to 9bc61de
+    Then changeset-created is true and source-sha identifies the original full checked commit
+    And the previous check cannot clear 9bc61de without a fresh check of that commit
+
+  @W1
+  Scenario: Packaging-only changes require developer intent
+    Given a trusted feature PR permits automatic changeset commits
+    And only the Payments package metadata changed with no changeset
+    When the Action receives the packaging change
+    Then the check fails and asks the developer for a patch changeset
+    And it requests no automatic changeset or branch write
 
   @W1
   Scenario: A newer PR head invalidates a proposed automatic commit
@@ -81,6 +92,34 @@ Feature: Give reviewers an accurate check for the current PR head
       | pr    | total | outcome |
       | false | true  | passes  |
       | true  | false | fails   |
+
+  @W3
+  Scenario Outline: Disabling the breaking gate preserves the cumulative minimum
+    Given fail-on-breaking is disabled and the PR and cumulative comparisons both report a breaking change
+    And the cumulative minimum is major and the PR supplies a "<bump>" changeset
+    When the Action evaluates the changeset
+    Then has-pr-breaking is true and has-breaking is true
+    And the check "<outcome>"
+    Examples:
+      | bump  | outcome                                 |
+      | major | passes                                  |
+      | minor | fails for insufficient version coverage |
+
+  @W3
+  Scenario: Obtain missing comparison history when permitted
+    Given the last approval commit is missing from the checkout and history retrieval is allowed
+    And the PR supplies a major changeset
+    When the Action receives the incomplete comparison
+    Then it requests the missing approval history
+    When retrieval succeeds and the repeated comparison finds a compatible PR and a cumulative break
+    Then the check passes and has-breaking is true
+
+  @W3
+  Scenario: Fail explicitly when missing history cannot be retrieved
+    Given the last approval commit is missing from the checkout and history retrieval is denied
+    When the Action receives the incomplete comparison
+    Then it requests no history fetch
+    And the check fails with a history diagnostic and leaves has-breaking unset
 
   @W3
   Scenario Outline: An unresolved schema reference cannot yield a clean comparison
