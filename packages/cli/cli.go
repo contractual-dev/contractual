@@ -45,15 +45,25 @@ func Run(args []string, runtime commands.Runtime, version string) int {
 			Yes:            invocation.Bool("yes"),
 			Force:          invocation.Bool("force"),
 		})
-	case "contract add":
-		return runtime.ContractAdd(commands.ContractAddOptions{
+	case "project init", "contract add":
+		if name, supplied := invocation.Options["package-name"]; supplied && name == "" {
+			runtime.Output.Errorln("Error: --package-name requires a scoped npm package name")
+			return 1
+		}
+		opts := commands.ContractAddOptions{
+			PackageName:    invocation.String("package-name"),
+			Operands:       invocation.Operands,
 			Name:           invocation.String("name"),
 			Type:           types.ContractType(invocation.String("type")),
 			Path:           invocation.String("path"),
 			InitialVersion: invocation.String("initial-version"),
 			SkipValidation: invocation.Bool("skip-validation"),
 			Yes:            invocation.Bool("yes"),
-		})
+		}
+		if invocation.Command == "project init" {
+			return runtime.Setup(opts)
+		}
+		return runtime.ContractAdd(opts)
 	case "contract list":
 		name := ""
 		if len(invocation.Operands) > 0 {
