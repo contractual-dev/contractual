@@ -8,6 +8,22 @@ import (
 	"testing"
 )
 
+func TestOnlyContractListsUseLegacyCommands(t *testing.T) {
+	for _, tt := range []struct {
+		config string
+		legacy bool
+	}{
+		{`services: [{name: checkout, consumes: ["@acme/inventory-api"]}]`, false},
+		{`contracts: {payments-api: {entrypoint: schema.json}}`, false},
+		{`contracts: [{name: payments-api, type: openapi, path: specs/payments.yaml}]`, true},
+		{`contracts: []`, true},
+	} {
+		if got := IsLegacyConfig([]byte(tt.config)); got != tt.legacy {
+			t.Errorf("legacy routing for %q = %t, want %t", tt.config, got, tt.legacy)
+		}
+	}
+}
+
 // C03, workspace-discovery.feature
 func TestCompetingEntrypoints(t *testing.T) {
 	candidates := []string{"openapi.yaml", "schema.json"}
