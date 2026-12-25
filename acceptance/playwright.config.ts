@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
 import { defineBddProject } from 'playwright-bdd';
 
@@ -44,19 +45,32 @@ const projects = [
   },
 ];
 const selected = process.env.CONTRACTUAL_BDD_PROJECT;
+// Without a receiver H1 fails before using J4. Keep that failure off the shared worker.
+const receiver = process.env.CONTRACTUAL_NATIVE_HANDOFF;
+const sharedPublication = receiver && existsSync(receiver)
+  ? /(?=.*@J4\b)(?=.*@(?:G4|N2|H1)\b)/
+  : /(?=.*@J4\b)(?=.*@(?:G4|N2)\b)/;
+
 export default defineConfig({
   projects: projects
     .filter(({ name }) => !selected || selected === name)
-    .map((project) =>
-      defineBddProject({
+    .flatMap((project) => {
+      const suite = defineBddProject({
         ...project,
         outputDir: 'dist/features-gen/' + project.name,
         missingSteps: 'fail-on-gen',
-      })
-    ),
+      });
+      if (project.name !== 'registry') return [suite];
+      // Keep both groups selectable with --project=registry.
+      return [
+        { ...suite, grepInvert: sharedPublication },
+        { ...suite, grep: sharedPublication, workers: 1, fullyParallel: false },
+      ];
+    }),
   outputDir: 'dist/results',
   timeout: 60_000,
-  workers: 1,
+  workers: 4,
+  fullyParallel: true,
   retries: 0,
   forbidOnly: true,
   reporter: [

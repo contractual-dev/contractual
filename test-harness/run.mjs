@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const outputRoot = path.join(root, 'test-harness/dist');
@@ -244,8 +245,6 @@ async function runLane(lane, env, launcher) {
     return runTool(['vitest', 'run', '--config', 'test-harness/vitest.config.ts'], env);
   }
   const config = ['--config', 'acceptance/playwright.config.ts'];
-  const project = process.argv[3] ?? '--project=regression';
-  env.CONTRACTUAL_BDD_PROJECT = project.split('=')[1];
   const generated = await runTool(['bddgen', ...config], env);
   if (generated || interrupted) return generated || 1;
   for (const [file, digest] of [
@@ -256,21 +255,29 @@ async function runLane(lane, env, launcher) {
       throw new Error(`Native CLI launcher changed during test generation: ${file}`);
     }
   }
-  return runTool(['playwright', 'test', ...config, project, ...process.argv.slice(4)], env);
+  return runTool(['playwright', 'test', ...config, ...process.argv.slice(3)], env);
 }
 
 async function main() {
   const lane = process.argv[2] ?? 'all';
-  const selected =
-    lane === 'e2e' && /^--project=(project-status|review|registry)$/.test(process.argv[3]);
-  const filtered =
-    selected && ['--grep', '--grep-invert'].includes(process.argv[4]) && process.argv.length === 6;
+  const { values: options } = parseArgs({
+    args: process.argv.slice(3),
+    options: {
+      project: { type: 'string' },
+      workers: { type: 'string' },
+      grep: { type: 'string' },
+      'grep-invert': { type: 'string' },
+    },
+  });
   if (
     !['unit', 'e2e', 'all'].includes(lane) ||
-    (!filtered && process.argv.length > (selected ? 4 : 3))
+    (lane !== 'e2e' && process.argv.length > 3) ||
+    (options.project !== undefined &&
+      !/^(regression|project-status|review|registry)$/.test(options.project)) ||
+    (options.workers !== undefined && !/^[1-9]\d*$/.test(options.workers))
   ) {
     throw new Error(
-      'Usage: node test-harness/run.mjs [unit|e2e [--project=project-status|review|registry [--grep|--grep-invert pattern]]|all]'
+      'Usage: node test-harness/run.mjs [unit|e2e [--project=regression|project-status|review|registry] [--workers=N] [--grep|--grep-invert pattern]|all]'
     );
   }
   mkdirSync(outputRoot, { recursive: true });
@@ -295,6 +302,7 @@ async function main() {
       CONTRACTUAL_NATIVE_CLI: cli.executable,
       CONTRACTUAL_NATIVE_TEST_BRIDGE: bridge.executable,
       CONTRACTUAL_NATIVE_TEST_TRACE: trace,
+      CONTRACTUAL_BDD_PROJECT: options.project ?? 'regression',
     };
     const lanes = lane === 'all' ? ['unit', 'e2e'] : [lane];
     for (const current of lanes) {

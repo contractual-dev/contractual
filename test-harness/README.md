@@ -13,6 +13,8 @@ pnpm test:e2e
 
 Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for Playwright regressions or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if generation or either test runner fails.
 
+Playwright runs independent scenarios and example rows in parallel with up to four workers. Each scenario runs its steps in order. Use one harness invocation per checkout and set the worker count there, for example `pnpm test:e2e --workers=2` or `pnpm test:e2e --project=review --workers=4`. Use `--workers=1` for a serial run.
+
 ## Offline project status and workspace setup
 
 On Linux with `strace` installed, the `project-status` project runs [project status](../acceptance/features/project-status.feature) and [workspace setup](../acceptance/features/workspace-setup.feature) together. Setup covers interactive and unattended initialization, adding local contracts and listing contracts with or without an npm manifest.
@@ -25,7 +27,7 @@ CI runs this command after the unit tests and regressions against the same nativ
 
 ## Next-beta acceptance tests
 
-The [features](../acceptance/features) describe both current and planned behavior. Generate all four Playwright projects to check for missing step definitions. This checks bindings only.
+The [features](../acceptance/features) describe both current and planned behavior. Generate all Playwright tests to check for missing step definitions. This checks bindings only.
 
 ```sh
 pnpm exec bddgen --config acceptance/playwright.config.ts
@@ -45,7 +47,7 @@ Use Linux with Git, `strace`, npm and Docker for the full Playwright runs. Cache
 
 The lost-response recovery scenario starts with a changeset plan and applies it before approving the resulting Git tree. Its fixture passes verified PR numbers and full landed commits to the apply process in `CONTRACTUAL_VERIFIED_SOURCES`, keyed by local contract name. This input is provisional. It supplies attribution only and grants no approval or registry access. The retry must recover the same proposal and associations from Git without that input.
 
-The two-package publication, archive inspection and optional handoff share one isolated publication and installation. Any checkpoint can start the journey. If the worker loses the original evidence, report the dependent check as blocked instead of publishing again.
+Under `--project=registry`, the J4 two-package publication, archive inspection and optional handoff share one worker so they can reuse the same isolated publication and installation. If the receiver is missing, H1 runs separately and reports its failure without discarding the shared evidence. Other registry scenarios run in parallel. Any checkpoint can start the journey. If the worker loses the original evidence, report the dependent check as blocked instead of publishing again.
 
 Two cases need additional inputs. A missing input leaves the affected observation unverified.
 
