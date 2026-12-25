@@ -23,6 +23,7 @@ const manifest = root(payments) + 'package.json',
   document = root(payments) + 'openapi.yaml';
 const other = root(orders) + 'package.json',
   currency = root(payments) + 'common/Currency.yaml';
+const money = root(payments) + 'components/Money.yaml';
 const sync = ['contract', 'sync', payments];
 
 Given('the native CLI runs without Node or npm in a clean checkout', ({ acme }) => {
@@ -48,21 +49,34 @@ Then('the valid documents pass the configured rules', ({ acme }) => {
   success(acme.result);
 });
 When('I remove Currency and lint Payments again', ({ acme }) => {
+  acme.remember();
   acme.remove(currency);
   acme.run(['contract', 'lint', payments]);
 });
 Then('lint fails and points to the broken Currency reference in Money.yaml', ({ acme }) => {
   expect(acme.result.status).not.toBe(0);
   const text = acme.result.stderr + acme.result.stdout;
-  expect(text).toContain('Money.yaml');
+  const lines = acme.before.files[money].split('\n');
+  const line = lines.findIndex((s) => s.includes('../common/Currency.yaml')) + 1;
+  expect(line).toBeGreaterThan(0);
+  // Either the exact source line or a pointer to the referencing property locates this error.
+  const sourceLine = '(?:[:(]|#L|[ ,:]+line\\s+)' + line + '\\b';
+  const pointer = '[^\\n]*properties[./]currency\\b';
+  expect(text).toMatch(new RegExp('Money\\.yaml(?:' + sourceLine + '|' + pointer + ')', 'i'));
   expect(text).toContain('Currency.yaml');
   expect(text).toMatch(/missing|resolve|not found|no such file/i);
 });
 Then('neither run attempts a network lookup', ({ acme }) => acme.expectOffline(2));
 
 Given('the Payments and Orders manifests still say 2.3.0 and 1.8.1 respectively', ({ acme }) => {
-  acme.manifest(payments, '2.3.0');
-  acme.manifest(orders, '1.8.1');
+  acme.json(manifest, {
+    name: '@acme/payments-api',
+    version: '2.3.0',
+    description: 'Payments contract',
+    files: ['openapi.yaml', 'components'],
+  });
+  acme.json(other, { name: '@acme/orders-api', version: '1.8.1', license: 'MIT' });
+  propose(acme.dir, 'later.md', { [payments]: 'patch', [orders]: 'minor' }, 'Review jointly');
 });
 Given(
   /^the Payments OpenAPI version is 1\.0\.0 with synchronization (enabled|disabled)$/,
@@ -72,7 +86,9 @@ Given(
   }
 );
 Given('both contracts have pending changesets', ({ acme }) => {
-  propose(acme.dir, 'later.md', { [payments]: 'patch', [orders]: 'minor' }, 'Review jointly');
+  const pending = acme.read('.contractual/changesets/later.md');
+  expect(pending).toContain(payments);
+  expect(pending).toContain(orders);
 });
 When(/^I run "contractual contract sync (payments-api|--all)"$/, ({ acme }, target) => {
   acme.remember();
@@ -87,9 +103,12 @@ function onlyChanged(acme: Checkout, ...targets: string[]) {
   }
   expect(after).toEqual({ ...acme.before, files: expected });
 }
+function expectManifestVersion(acme: Checkout, path: string, version: string) {
+  expect(acme.data(path)).toEqual({ ...JSON.parse(acme.before.files[path]), version });
+}
 Then('the only edit is the Payments manifest version changing to 2.4.0', ({ acme }) => {
   success(acme.result);
-  expect(acme.data(manifest)).toEqual({ name: '@acme/payments-api', version: '2.4.0' });
+  expectManifestVersion(acme, manifest, '2.4.0');
   onlyChanged(acme, manifest);
 });
 When('I repeat the same sync', ({ acme }) => {
@@ -103,11 +122,11 @@ Then('every file remains byte-for-byte identical to the result of the first sync
 Then('neither run makes a registry request', ({ acme }) => acme.expectOffline(2));
 Then('the Payments manifest and OpenAPI version become 2.4.0', ({ acme }) => {
   success(acme.result);
-  expect(acme.data(manifest)).toEqual({ name: '@acme/payments-api', version: '2.4.0' });
+  expectManifestVersion(acme, manifest, '2.4.0');
   expect(acme.data(document)).toEqual(api(payments, '2.4.0'));
 });
 Then('the Orders manifest version becomes 1.8.2', ({ acme }) => {
-  expect(acme.data(other)).toEqual({ name: '@acme/orders-api', version: '1.8.2' });
+  expectManifestVersion(acme, other, '1.8.2');
 });
 Then('no other file, pending changeset or approval changes', ({ acme }) =>
   onlyChanged(acme, manifest, document, other)

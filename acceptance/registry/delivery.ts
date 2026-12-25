@@ -75,6 +75,30 @@ export async function absent(lab: Lab, name: string, version: string) {
   expect([200, 404]).toContain(result.status);
   expect(JSON.parse(result.body.toString()).versions?.[version]).toBeUndefined();
 }
+export function confirmedAbsentBeforeUpload(lab: Lab, name: string, version: string) {
+  const path = '/' + scoped(name);
+  const attempts = uploads(lab.last.hits);
+  expect(attempts).toHaveLength(1);
+  const upload = attempts[0];
+  expect(upload).toMatchObject({ path, version });
+  // Requests enter the log on arrival. A GET still in flight when the PUT
+  // arrived is not evidence of absence, even if it eventually returned 404.
+  const index = lab.requests.indexOf(upload);
+  expect(
+    lab.last.hits.some((hit) => {
+      const [target] = hit.path.split('?');
+      return (
+        hit.method === 'GET' &&
+        (target === path || target === path + '/' + version) &&
+        hit.status === 404 &&
+        hit.replyFinished &&
+        hit.completed !== undefined &&
+        hit.completed <= index
+      );
+    }),
+    'Expected a completed absence check for ' + scoped(name) + '@' + version + ' before upload'
+  ).toBe(true);
+}
 export function cleaned(attempt: Attempt, name: string) {
   const staging = readFileSync(join(attempt.evidence, name + '.stage'), 'utf8');
   expect(existsSync(staging)).toBe(false);

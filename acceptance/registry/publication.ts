@@ -3,7 +3,16 @@ import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import type { DataTable } from 'playwright-bdd';
 import { Given, When, Then, failure, git, machine, state, success } from './lab.js';
-import { approved, absent, j4, j4Consumer, original, uploadList, verified } from './delivery.js';
+import {
+  approved,
+  absent,
+  confirmedAbsentBeforeUpload,
+  j4,
+  j4Consumer,
+  original,
+  uploadList,
+  verified,
+} from './delivery.js';
 import {
   consume,
   download,
@@ -374,13 +383,8 @@ When('I restore the route to A and retry', async ({ lab }) => {
   await lab.publish(lab.r1, lab.producer, lab.publisher);
 });
 Then('the CLI checks the exact version at A again and delivers it only there', async ({ lab }) => {
-  const hits = lab.last.hits;
-  expect(
-    hits
-      .slice(0, hits.indexOf(uploads(hits)[0]))
-      .some((h) => h.path.includes(payments) && h.status === 404)
-  ).toBe(true);
-  expect(uploads(hits).filter(accepted)).toHaveLength(1);
+  confirmedAbsentBeforeUpload(lab, payments, '2.4.0');
+  expect(uploads(lab.last.hits).filter(accepted)).toHaveLength(1);
   expect(writes(lab.other!.requests)).toHaveLength(0);
   verified(lab.last, lab.r1);
 });

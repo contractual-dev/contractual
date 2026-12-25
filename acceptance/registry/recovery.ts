@@ -23,7 +23,14 @@ import {
   success,
   type Lab,
 } from './lab.js';
-import { absent, approved, checkDefault, original, verified } from './delivery.js';
+import {
+  absent,
+  approved,
+  checkDefault,
+  confirmedAbsentBeforeUpload,
+  original,
+  verified,
+} from './delivery.js';
 import {
   consume,
   contractPath,
@@ -254,14 +261,7 @@ When('I retry R1 by its explicit ID from that clone', async ({ lab }) => {
 Then(
   'registry records show the retry checked Orders at A and confirmed absence before its single upload',
   async ({ lab }) => {
-    const hits = lab.last.hits;
-    const writes = orderWrites(hits);
-    expect(writes).toHaveLength(1);
-    expect(
-      hits
-        .slice(0, hits.indexOf(writes[0]))
-        .some((h) => h.method === 'GET' && h.path.includes(orders) && h.status === 404)
-    ).toBe(true);
+    confirmedAbsentBeforeUpload(lab, orders, '1.8.3');
   }
 );
 Then(

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
+import { writeFile } from '../support/helpers.js';
 import { pending } from '../support/review.js';
 import {
   Given,
@@ -172,13 +173,29 @@ Then(
   ({ acme }) => {
     const proposal = acme.data(record);
     expect(proposal.producer).toEqual(acme.remote);
-    for (const { name, message } of requests) {
+    const control = join(acme.base, 'reviewed');
+    for (const { name, message, version } of requests) {
+      // Rebuild the reviewed payload from the pre-apply snapshot. A change to a
+      // guide or reference must fail even if apply hashes its own changed bytes.
+      const folder = root(name);
+      for (const [path, bytes] of Object.entries(acme.before.files)) {
+        if (!path.startsWith(folder)) continue;
+        if (path === folder + 'version.json' || path === folder + 'package.json') {
+          writeFile(control, path, JSON.stringify({ ...JSON.parse(bytes), version }));
+        } else if (path === document) {
+          const expected = parse(bytes);
+          expected.info.version = version;
+          writeFile(control, path, stringify(expected));
+        } else writeFile(control, path, bytes);
+      }
+      const reviewed = member(control, name, registryA);
+      expect(member(acme.dir, name, registryA)).toEqual(reviewed);
       const paths = Object.keys(acme.before.files).filter(
         (path) => path.startsWith(changes) && acme.before.files[path].includes(message)
       );
       expect(paths).toHaveLength(1);
       expect(proposal.contracts).toContainEqual(
-        expect.objectContaining({ ...member(acme.dir, name, registryA), changesets: paths })
+        expect.objectContaining({ ...reviewed, changesets: paths })
       );
     }
   }
