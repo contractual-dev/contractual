@@ -101,7 +101,10 @@ export class Project {
     if (!cli) throw new Error('Native CLI required for workspace checks');
     if (!this.checkoutLabel && !this.checks.length) {
       this.git('add', '--all');
+      // Keep Git's background maintenance from racing the snapshot of .git.
       this.git(
+        '-c',
+        'maintenance.auto=false',
         '-c',
         'user.name=Acme',
         '-c',
