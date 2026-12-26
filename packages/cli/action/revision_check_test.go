@@ -57,9 +57,9 @@ func TestCheckRevisions(t *testing.T) {
 
 	request := func(version int, b, h, m string) string {
 		data, err := json.Marshal(map[string]any{
-			"protocolVersion": version,
-			"baseSha":         b,
-			"headSha":         h,
+			"protocolVersion":  version,
+			"baseSha":          b,
+			"headSha":          h,
 			"proposedMergeSha": m,
 		})
 		if err != nil {
