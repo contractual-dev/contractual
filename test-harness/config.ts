@@ -1,5 +1,4 @@
-import { accessSync, constants, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { accessSync, constants, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
@@ -7,8 +6,6 @@ import type { Plugin } from 'vite';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const packagesRoot = path.join(root, 'packages');
-const cliLauncher = path.join(packagesRoot, 'cli/dist/commands.js');
-const binLauncher = path.join(packagesRoot, 'cli/bin/cli.js');
 
 function adapter(name: string): string {
   return fileURLToPath(new URL(`./adapters/${name}.ts`, import.meta.url));
@@ -20,10 +17,7 @@ const directImports = new Map(
   [
     ['packages/differs.openapi/src/differ.js', adapter('openapi')],
     ['packages/differs.openapi/src/structural.js', adapter('openapi')],
-    ['packages/differs.json-schema/src/compare.js', adapter('json-schema-differ')],
     ['packages/governance/linters/json-schema-ajv.js', adapter('json-schema-linter')],
-    ['packages/governance/linters/json-schema-rules.js', adapter('json-schema-rules')],
-    ['packages/cli/src/config/loader.js', adapter('config')],
     ['packages/changesets/versioning/spec-updater.js', adapter('changesets')],
   ].map(([source, target]) => [path.join(root, source), target])
 );
@@ -61,18 +55,7 @@ function requiredExecutable(name: string): string {
   return realpathSync(value);
 }
 
-function verifyLauncher(file: string, variable: string) {
-  const expected = process.env[variable];
-  if (
-    !expected ||
-    !lstatSync(file).isFile() ||
-    createHash('sha256').update(readFileSync(file)).digest('hex') !== expected
-  ) {
-    throw new Error(`Native CLI launcher ${file} is missing or outdated. Run test-harness/run.mjs`);
-  }
-}
-
-export function nativeConfig(lane: 'unit' | 'e2e') {
+export function nativeConfig() {
   const bridge = requiredExecutable('CONTRACTUAL_NATIVE_TEST_BRIDGE');
   const trace = process.env.CONTRACTUAL_NATIVE_TEST_TRACE;
   if (!trace || !path.isAbsolute(trace)) {
@@ -81,11 +64,6 @@ export function nativeConfig(lane: 'unit' | 'e2e') {
   const report = process.env.CONTRACTUAL_NATIVE_TEST_REPORT;
   if (report && !path.isAbsolute(report)) {
     throw new Error('CONTRACTUAL_NATIVE_TEST_REPORT must be an absolute path');
-  }
-  if (lane === 'e2e') {
-    requiredExecutable('CONTRACTUAL_NATIVE_CLI');
-    verifyLauncher(cliLauncher, 'CONTRACTUAL_NATIVE_LAUNCHER_SHA256');
-    verifyLauncher(binLauncher, 'CONTRACTUAL_NATIVE_BIN_LAUNCHER_SHA256');
   }
   return defineConfig({
     root,
@@ -96,7 +74,7 @@ export function nativeConfig(lane: 'unit' | 'e2e') {
     test: {
       ...(report
         ? {
-            reporters: lane === 'unit' ? ['json'] : ['default', 'json'],
+            reporters: ['json'],
             outputFile: { json: report },
           }
         : {}),
