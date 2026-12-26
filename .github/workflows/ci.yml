@@ -70,6 +70,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Validate Gherkin features
+        run: pnpm dlx gherkin-refine@1.4.8 acceptance/features
       - name: Build the shipping CLI and test-only bridge
         shell: bash
         run: |
