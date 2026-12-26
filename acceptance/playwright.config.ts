@@ -1,17 +1,27 @@
 import { defineConfig } from '@playwright/test';
-import { defineBddConfig } from 'playwright-bdd';
+import { defineBddProject } from 'playwright-bdd';
 
 const report = process.env.CONTRACTUAL_NATIVE_TEST_REPORT;
-const testDir = defineBddConfig({
-  features: 'features/*.feature',
-  tags: '@regression',
-  steps: ['support/bdd.ts', 'steps/*.ts'],
-  outputDir: 'dist/features-gen',
-  missingSteps: 'fail-on-gen',
-});
+const steps = ['support/bdd.ts', 'support/project.ts', 'steps/*.ts'];
 
 export default defineConfig({
-  testDir,
+  projects: [
+    defineBddProject({
+      name: 'regression',
+      features: 'features/*.feature',
+      tags: '@regression',
+      steps,
+      outputDir: 'dist/features-gen/regression',
+      missingSteps: 'fail-on-gen',
+    }),
+    defineBddProject({
+      name: 'project-status',
+      features: 'features/project-status.feature',
+      steps,
+      outputDir: 'dist/features-gen/project-status',
+      missingSteps: 'fail-on-gen',
+    }),
+  ],
   outputDir: 'dist/results',
   timeout: 60_000,
   workers: 1,

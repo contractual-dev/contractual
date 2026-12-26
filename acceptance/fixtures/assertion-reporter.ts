@@ -10,11 +10,12 @@ function assertions(steps: TestStep[]): number {
 // An assertion during setup cannot substitute for one on a promised outcome.
 export default class AssertionReporter implements Reporter {
   private readonly empty: string[] = [];
-  private checkedOutcomes = 0;
-  private checkedAssertions = 0;
+  private attemptedOutcomes = 0;
+  private attemptedAssertions = 0;
 
   onTestEnd(test: TestCase, result: TestResult) {
-    if (result.status !== 'passed') return;
+    if (result.status === 'skipped') return;
+    const passed = result.status === 'passed';
     let checking = false;
     let outcomes = 0;
     for (const step of result.steps) {
@@ -24,24 +25,20 @@ export default class AssertionReporter implements Reporter {
       if (!checking || !/^(Then|And|But) /.test(step.title)) continue;
       outcomes++;
       const count = assertions(step.steps);
-      if (!count) this.empty.push(test.title + ' > ' + step.title);
-      this.checkedAssertions += count;
+      if (passed && !count) this.empty.push(test.title + ' > ' + step.title);
+      this.attemptedAssertions += count;
     }
-    if (!outcomes) this.empty.push(test.title);
-    this.checkedOutcomes += outcomes;
+    if (passed && !outcomes) this.empty.push(test.title);
+    this.attemptedOutcomes += outcomes;
   }
 
   async onEnd() {
+    console.log(
+      `Attempted ${this.attemptedAssertions} assertions across ${this.attemptedOutcomes} outcome steps.`
+    );
     if (this.empty.length) {
       console.error('Missing Playwright assertions:\n' + this.empty.join('\n'));
       return { status: 'failed' as const };
     }
-    console.log(
-      'Verified ' +
-        this.checkedAssertions +
-        ' assertions across ' +
-        this.checkedOutcomes +
-        ' outcome steps.'
-    );
   }
 }

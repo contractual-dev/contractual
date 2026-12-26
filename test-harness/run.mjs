@@ -254,13 +254,15 @@ async function runLane(lane, env, launcher) {
       throw new Error(`Native CLI launcher changed during test generation: ${file}`);
     }
   }
-  return runTool(['playwright', 'test', ...config], env);
+  const project = process.argv[3] ?? '--project=regression';
+  return runTool(['playwright', 'test', ...config, project], env);
 }
 
 async function main() {
   const lane = process.argv[2] ?? 'all';
-  if (!['unit', 'e2e', 'all'].includes(lane) || process.argv.length > 3) {
-    throw new Error('Usage: node test-harness/run.mjs [unit|e2e|all]');
+  const statusOnly = lane === 'e2e' && process.argv[3] === '--project=project-status';
+  if (!['unit', 'e2e', 'all'].includes(lane) || process.argv.length > (statusOnly ? 4 : 3)) {
+    throw new Error('Usage: node test-harness/run.mjs [unit|e2e [--project=project-status]|all]');
   }
   mkdirSync(outputRoot, { recursive: true });
   const lock = path.join(outputRoot, 'harness.lock');

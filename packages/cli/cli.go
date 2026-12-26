@@ -90,6 +90,8 @@ func Run(args []string, runtime commands.Runtime, version string) int {
 		return runtime.PreExit()
 	case "pre status":
 		return runtime.PreStatus()
+	case "project status":
+		return runtime.ProjectStatus(invocation.String("format"), invocation.Operands)
 	case "status":
 		return runtime.Status()
 	default:
