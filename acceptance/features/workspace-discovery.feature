@@ -1,4 +1,4 @@
-@integration @I1
+@acceptance @integration @I1
 Feature: Decide what belongs to the workspace from the supplied documents
 
   @C03

@@ -1,4 +1,4 @@
-@integration @I5
+@acceptance @integration @I5
 Feature: Distinguish a contract from an ordinary or damaged npm package
   Inventory pages, exact version metadata and available contents are supplied in memory.
 

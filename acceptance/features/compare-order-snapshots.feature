@@ -30,6 +30,8 @@ Feature: Review an edit to orders before preparing a release
     When I run "contractual diff --contract order-schema"
     Then the command succeeds and the output includes "order-schema" but omits "user-schema"
 
+  # The original assertions below allow empty reports. The acceptance requirement is
+  # a named finding for each edit, with mixed severities present before filtering.
   @R16-05
   Scenario: A release tool can read the comparison as JSON
     Given the working Order schema omits customer_email
