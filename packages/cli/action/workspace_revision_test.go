@@ -69,7 +69,12 @@ components:
 	put(t, root, api, prefix+route+endpoints)
 	put(t, root, ".contractual/contracts/payments/version.json", `{"version":"2.4.0"}`)
 	put(t, root, record, `{"producer":"org/demo","words":"blue-calm-river","contracts":[{"name":"payments","version":"2.4.0"}]}`)
+	const historical = ".contractual/changesets/archive.md"
+	put(t, root, historical, "---\nformer: patch\n---\nHistorical queue entry.\n")
 	payments := commit("approve Payments")
+	if err := os.Remove(filepath.Join(root, historical)); err != nil {
+		t.Fatal(err)
+	}
 	put(t, root, ".contractual/contracts/orders/schema.json", `{"type":"object"}`)
 	put(t, root, ".contractual/contracts/orders/version.json", `{"version":"1.8.2"}`)
 	put(t, root, record, `{"producer":"org/demo","words":"red-calm-river","contracts":[{"name":"orders","version":"1.8.2"}]}`)
@@ -152,6 +157,12 @@ components:
 	covered := read("org/demo")
 	if d := covered.Decisions["payments"]; d.GateFailed || !d.FreshIntent || d.Status != "covered" || d.Next != "3.0.0" {
 		t.Fatalf("independent gate and coverage: %+v", covered)
+	}
+	put(t, root, intent, "---\npayments: minor\npaymetns: patch\n---\nAdd refunds.\n")
+	head = commit("introduce a second, unknown changeset target")
+	invalid := read("org/demo")
+	if invalid.Decisions != nil || len(invalid.Errors) != 1 || invalid.Errors[0].Code != "unknown-contract" {
+		t.Fatalf("accepted an unknown changeset member: %+v", invalid)
 	}
 	for _, f := range covered.Findings {
 		if f.Scope == "cumulative" && f.Category == "path-removed" && f.Before != nil && f.Before.SHA == payments && f.Before.Line == 4 && f.After == nil {

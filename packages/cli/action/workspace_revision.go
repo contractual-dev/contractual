@@ -125,6 +125,20 @@ func (r *revisionWorkspace) contract(name string) (workspace.Contract, bool) {
 	return workspace.Contract{}, false
 }
 
+// Decide evaluates one contract at a time. Validate the complete current
+// queue before making any decisions so a typo cannot silently disappear.
+// Historical approvals and previous intents are comparison inputs only.
+func (r *revisionWorkspace) validTargets() bool {
+	for _, file := range r.intents {
+		for name := range file.Bumps {
+			if _, found := r.contract(name); !found {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // A feature compares its own branch point to its head. The cumulative
 // comparison starts independently for each contract at the last approval on
 // the trusted base, even if a later group approved other contracts.
@@ -153,6 +167,9 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 	merged := repo.workspaceAt(event.ProposedMergeSHA)
 	if merged == nil || !slices.Equal(merged.contracts, current.contracts) {
 		return &diagnostic{"cumulative", "workspace-unavailable", "The proposed merge has invalid inputs or a different contract inventory. Refresh the PR and retry."}
+	}
+	if !current.validTargets() || !merged.validTargets() {
+		return &diagnostic{"intent", "unknown-contract", "Each changeset must name an existing contract. Check the names in the PR and proposed merge."}
 	}
 	history, err := git.ReleaseHistory(context.Background(), string(repo), event.BaseSHA, report.Repository)
 	unavailable := &diagnostic{"cumulative", "approval-unavailable", "Check the producer, full history and approved contract versions on the base branch."}
