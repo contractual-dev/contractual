@@ -1,4 +1,4 @@
-@cli @J3 @C13 @C14 @C15
+@acceptance @cli @J3 @C13 @C14 @C15
 Feature: Keep beta work separate from stable work
 
   Scenario: Enter and leave beta on one branch

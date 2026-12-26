@@ -1,4 +1,4 @@
-@cli @J4 @C16
+@acceptance @cli @J4 @C16
 Feature: Opt one existing contract into npm packaging
 
   Background:

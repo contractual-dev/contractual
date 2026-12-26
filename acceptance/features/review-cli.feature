@@ -1,4 +1,4 @@
-@cli
+@acceptance @cli
 Feature: Keep command discovery and existing automation usable
 
   @J1 @C01

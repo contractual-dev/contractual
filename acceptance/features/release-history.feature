@@ -1,4 +1,4 @@
-@cli @J4
+@acceptance @cli @J4
 Feature: Find exactly what Acme approved in Git
   R1 and R2 are names for approvals in these examples.
   The CLI receives their real release IDs, calculated from the independent Git history.

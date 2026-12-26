@@ -1,4 +1,4 @@
-@cli @C21
+@acceptance @cli @C21
 Feature: Protect consumers when publishers overlap
   Each case uses isolated Git clones and an isolated Verdaccio registry.
   Only the observed provider configuration and permissions are covered.
