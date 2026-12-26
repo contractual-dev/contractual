@@ -1,4 +1,4 @@
-@cli @J2 @C12
+@acceptance @cli @J2 @C12
 Feature: Respect the OpenAPI synchronization setting when applying changesets
 
   Scenario Outline: A stale document with synchronization <setting>

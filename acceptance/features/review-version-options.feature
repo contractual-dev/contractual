@@ -42,6 +42,8 @@ Feature: Preview a version change or apply it without a prompt
       Then the command succeeds
       And the recorded version of order-schema is 1.1.0
 
+    # The historical check allowed an empty list. This request must produce exactly
+    # one minor bump. Only the empty queue in R20-09 should report no bumps.
     @R20-04
     Scenario: Read the details of a reported increase
       Given order-schema matches its 1.0.0 snapshot and feature.md requests a minor release

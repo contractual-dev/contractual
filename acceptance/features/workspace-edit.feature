@@ -1,4 +1,4 @@
-@cli @J1
+@acceptance @cli @J1
 Feature: Check and maintain Acme's local contracts
 
   Background:
