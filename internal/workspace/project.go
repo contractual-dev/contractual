@@ -53,9 +53,14 @@ func Inspect(root fs.FS) (Project, *Problem) {
 		return Project{}, problem
 	}
 	for i, local := range project.Contracts {
-		contract, problem := discover(root, local.Name, overrides[local.Name])
+		contract, edits, problem := discover(root, local.Name, overrides[local.Name])
 		if problem != nil {
 			return Project{}, problem
+		}
+		if len(edits) > 0 {
+			edit := edits[0]
+			message := fmt.Sprintf("%s is %q, expected %q from version.json. Update the field to match version.json to sync %s", edit.Field, edit.From, edit.To, local.Name)
+			return Project{}, &Problem{"version-drift", edit.Path, message}
 		}
 		project.Contracts[i] = contract
 	}
@@ -64,7 +69,7 @@ func Inspect(root fs.FS) (Project, *Problem) {
 
 // Service declarations refer to directory names. Setup can validate them
 // before this or other pre-positioned contracts have a version.
-func layout(root fs.FS) (Project, map[string]string, *Problem) {
+func layout(root fs.FS) (Project, map[string]contractOptions, *Problem) {
 	cfg, problem := readConfig(root)
 	if problem != nil {
 		return Project{}, nil, problem
@@ -94,13 +99,18 @@ func layout(root fs.FS) (Project, map[string]string, *Problem) {
 	if err := validateServices(project.Services, project.Contracts); err != nil {
 		return Project{}, nil, &Problem{"invalid-config", cfg.filename, err.Error()}
 	}
-	return project, cfg.entrypoints, nil
+	return project, cfg.contracts, nil
+}
+
+type contractOptions struct {
+	entrypoint  string
+	syncVersion bool
 }
 
 type config struct {
-	filename    string
-	services    []Service
-	entrypoints map[string]string
+	filename  string
+	services  []Service
+	contracts map[string]contractOptions
 }
 
 func readConfig(root fs.FS) (config, *Problem) {
@@ -120,7 +130,7 @@ func readConfig(root fs.FS) (config, *Problem) {
 		if err != nil {
 			return config{}, &Problem{"invalid-config", filename, err.Error()}
 		}
-		cfg := config{filename: filename, services: services, entrypoints: make(map[string]string)}
+		cfg := config{filename: filename, services: services, contracts: make(map[string]contractOptions)}
 		if raw, exists := settings["contracts"]; exists {
 			contracts, ok := raw.(map[string]any)
 			if !ok {
@@ -131,13 +141,22 @@ func readConfig(root fs.FS) (config, *Problem) {
 				if !ok {
 					return config{}, &Problem{"invalid-config", filename, "contracts." + name + " must be a mapping"}
 				}
+				var options contractOptions
 				if raw, exists := fields["entrypoint"]; exists {
 					entry, ok := raw.(string)
 					if !ok || entry == "" {
 						return config{}, &Problem{"invalid-config", filename, "contracts." + name + ".entrypoint must be a filename"}
 					}
-					cfg.entrypoints[name] = entry
+					options.entrypoint = entry
 				}
+				if raw, exists := fields["syncVersion"]; exists {
+					enabled, ok := raw.(bool)
+					if !ok {
+						return config{}, &Problem{"invalid-config", filename, "contracts." + name + ".syncVersion must be a boolean"}
+					}
+					options.syncVersion = enabled
+				}
+				cfg.contracts[name] = options
 			}
 		}
 		return cfg, nil
@@ -209,38 +228,30 @@ func source(root fs.FS, name, override string) (Contract, *Problem) {
 	return Contract{Name: name, Entrypoint: entry, Type: kind}, nil
 }
 
-func discover(root fs.FS, name, override string) (Contract, *Problem) {
-	contract, problem := source(root, name, override)
+func discover(root fs.FS, name string, options contractOptions) (Contract, []FieldEdit, *Problem) {
+	contract, problem := source(root, name, options.entrypoint)
 	if problem != nil {
-		return Contract{}, problem
+		return Contract{}, nil, problem
 	}
 	dir := path.Join(contractsDir, name)
 	filename := path.Join(dir, "version.json")
 	data, err := regularFile(root, filename)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Contract{}, &Problem{"missing-version", filename, "missing version file"}
+		return Contract{}, nil, &Problem{"missing-version", filename, "missing version file"}
 	}
 	if err != nil {
-		return Contract{}, &Problem{"read-error", filename, err.Error()}
+		return Contract{}, nil, &Problem{"read-error", filename, err.Error()}
 	}
 	version, err := readVersion(data)
 	if err != nil {
-		return Contract{}, &Problem{"invalid-version", filename, err.Error()}
+		return Contract{}, nil, &Problem{"invalid-version", filename, err.Error()}
 	}
 	contract.Version = version
-	filename = path.Join(dir, "package.json")
-	data, err = regularFile(root, filename)
-	if errors.Is(err, fs.ErrNotExist) {
-		return contract, nil
+	edits, problem := managedVersions(root, dir, &contract, options.syncVersion)
+	if problem != nil {
+		return Contract{}, nil, problem
 	}
-	if err != nil {
-		return Contract{}, &Problem{"read-error", filename, err.Error()}
-	}
-	var manifest map[string]json.RawMessage
-	if json.Unmarshal(data, &manifest) != nil || json.Unmarshal(manifest["name"], &contract.PackageName) != nil || !validPackageName(contract.PackageName) {
-		return Contract{}, &Problem{"invalid-package", filename, "expected a scoped npm package name"}
-	}
-	return contract, nil
+	return contract, edits, nil
 }
 
 // Decode the one authoritative field explicitly. Unmarshalling into a struct

@@ -5,7 +5,6 @@
 package workspace
 
 import (
-	"reflect"
 	"testing"
 	"testing/fstest"
 
@@ -52,19 +51,5 @@ func TestRemovalReferences(t *testing.T) {
 				t.Fatalf("blocked = %t, want %t, error = %v", err != nil, tc.blocked, err)
 			}
 		})
-	}
-}
-
-// I1, C09, workspace-discovery.feature — report drift before attempting repair.
-func TestVersionDriftAndSync(t *testing.T) {
-	const dir = ".contractual/contracts/payments-api/"
-	root := driftProject(false, "2.3.0")
-	edits, err := PlanSync(root, "payments-api")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []FieldEdit{{Path: dir + "package.json", Field: "version", From: "2.3.0", To: "2.4.0"}}
-	if !reflect.DeepEqual(edits, want) {
-		t.Fatalf("expected only npm version repair, got %+v", edits)
 	}
 }

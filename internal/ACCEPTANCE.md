@@ -1,9 +1,12 @@
 # In-memory beta acceptance
 
 Run `go test ./internal/...` for the available workspace, schema and versioning checks.
-Run `go test -tags beta_drift ./internal/workspace -run TestVersionDrift` to isolate
-the existing inspector. It currently accepts npm drift and managed OpenAPI drift.
-An unmanaged OpenAPI version may differ.
+Run `go test ./internal/workspace -run 'TestVersionDrift|TestPlanSync|TestInvalidManagedFields'`
+to isolate version inspection and read-only sync planning. A dedicated npm
+manifest must match its contract's version.json. Only an explicit per-contract
+`syncVersion: true` also checks OpenAPI info.version. The planner identifies
+field edits for the selected contract even when inspection rejects drift.
+Applying these edits through the CLI remains a separate step.
 
 Run `go test -tags beta_integration ./internal/...` for the full suite, or replace
 `...` with a single package. Missing operations currently fail compilation.
@@ -12,7 +15,7 @@ files, Git, processes, registry or GitHub services are needed.
 
 | Source under `acceptance/features/` | Package | Go tests (omit `_test.go`) |
 | --- | --- | --- |
-| I1 · workspace-discovery.feature | workspace | project, setup, drift, removal_sync |
+| I1 · workspace-discovery.feature | workspace | project, setup, drift, sync, removal_sync |
 | I2 · review-coverage.feature | versioning | review_inputs, review_plan |
 | I3 · artifact-selection.feature | artifacts | selection, digest |
 | I4 · release-decisions.feature | publication | delivery, finalization |
@@ -27,9 +30,7 @@ Review the digest encoding and README wording together with the CLI fixtures.
 
 ```go
 // workspace
-type FieldEdit struct{ Path, Field, From, To string }
 func CheckRemoval(Project, []types.ChangesetFile, string) error
-func PlanSync(fs.FS, string) ([]FieldEdit, error)
 
 // versioning
 type Contract struct {

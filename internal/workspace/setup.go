@@ -36,7 +36,7 @@ func OpenForSetup(root *os.Root, name string) (*os.Root, []string, error) {
 	if !slices.ContainsFunc(project.Contracts, func(contract Contract) bool { return contract.Name == name }) {
 		return nil, nil, fmt.Errorf("contract directory %s not found", dir)
 	}
-	contract, problem := source(root.FS(), name, overrides[name])
+	contract, problem := source(root.FS(), name, overrides[name].entrypoint)
 	if problem != nil {
 		return nil, nil, problem
 	}
