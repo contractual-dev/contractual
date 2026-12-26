@@ -17,7 +17,7 @@ Options:
 
 Commands:
   init [options]      Initialize Contractual in this repository
-  project             Inspect the current project
+  project             Initialize or inspect the current project
   contract            Manage contracts
   lint [options]      Lint all configured contracts
   diff [options]      Show all changes between current specs and last versioned
@@ -42,14 +42,26 @@ Options:
 `,
 	"project": `Usage: contractual project [options] [command]
 
-Inspect the current project
+Initialize or inspect the current project
 
 Options:
   -h, --help        display help for command
 
 Commands:
+  init [options]    Register the first local contract
   status [options]  Inspect local contracts and service references
   help [command]    display help for command
+`,
+	"project init": `Usage: contractual project init [options]
+
+Register the first contract in .contractual/contracts/<name>
+
+Options:
+  -n, --name <name>            Contract directory name
+  --initial-version <version>  Initial version (required with --yes)
+  --package-name <name>        Opt in to npm with a scoped package name
+  -y, --yes                    Skip prompts
+  -h, --help                   display help for command
 `,
 	"project status": `Usage: contractual project status [options]
 
@@ -67,20 +79,22 @@ Options:
   -h, --help             display help for command
 
 Commands:
-  add [options]          Add a new contract to the configuration
+  add [options]          Register a local contract
   list [options] [name]  List contracts (optionally filter by name)
   help [command]         display help for command
 `,
 	"contract add": `Usage: contractual contract add [options]
 
-Add a new contract to the configuration
+Register a local contract in .contractual/contracts/<name>
+Legacy projects use --path, --type and --skip-validation.
 
 Options:
   -n, --name <name>            Contract name
   -t, --type <type>            Contract type: openapi, asyncapi, json-schema,
                                odcs
   -p, --path <path>            Path to spec file
-  --initial-version <version>  Initial version (default: 0.0.0)
+  --initial-version <version>  Initial version (required with --yes in a workspace)
+  --package-name <name>        Opt in to npm with a scoped package name
   --skip-validation            Skip spec validation
   -y, --yes                    Skip prompts and use defaults
   -h, --help                   display help for command

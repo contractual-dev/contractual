@@ -17,8 +17,16 @@ type Service struct {
 	Consumes []string `json:"consumes,omitempty"`
 }
 
-// Decode service declarations without requiring legacy contract registrations.
-func parseServices(data []byte) ([]Service, error) {
+// IsLegacyConfig distinguishes the old registration list from optional
+// per-contract settings in a directory-based workspace.
+func IsLegacyConfig(data []byte) bool {
+	document, _ := utils.ParseYAML(data)
+	settings, _ := document.(map[string]any)
+	_, legacy := settings["contracts"].([]any)
+	return legacy
+}
+
+func parseConfig(data []byte) (map[string]any, error) {
 	document, err := utils.ParseYAML(data)
 	if err != nil {
 		return nil, err
@@ -37,6 +45,10 @@ func parseServices(data []byte) ([]Service, error) {
 	if _, legacy := config["contracts"].([]any); legacy {
 		return nil, errors.New("legacy contracts list detected, use 'contractual status' for this project")
 	}
+	return config, nil
+}
+
+func parseServices(config map[string]any) ([]Service, error) {
 	raw, exists := config["services"]
 	if !exists {
 		return []Service{}, nil
@@ -83,6 +95,10 @@ func parseServices(data []byte) ([]Service, error) {
 
 var scopedPackage = regexp.MustCompile(`^@[a-z0-9~-][a-z0-9._~-]*/[a-z0-9~-][a-z0-9._~-]*$`)
 
+func validPackageName(name string) bool {
+	return len(name) <= 214 && scopedPackage.MatchString(name)
+}
+
 func validateServices(services []Service, contracts []Contract) error {
 	local := make(map[string]bool, len(contracts))
 	for _, c := range contracts {
@@ -115,7 +131,7 @@ func (s Service) validateRefs(field string, refs []string, local map[string]bool
 		}
 		seen[ref] = true
 		if field == "consumes" && strings.HasPrefix(ref, "@") {
-			if len(ref) > 214 || !scopedPackage.MatchString(ref) {
+			if !validPackageName(ref) {
 				return fmt.Errorf("service %q consumes invalid scoped npm package %q", s.Name, ref)
 			}
 		} else if !local[ref] {

@@ -61,6 +61,13 @@ var formatFlag = flagSpec{name: "format", argument: "format", defaultValue: "tex
 var yesFlag = flagSpec{name: "yes", short: "y"}
 var jsonFlag = flagSpec{name: "json"}
 
+var setupFlags = []flagSpec{
+	{name: "name", short: "n", argument: "name"},
+	{name: "initial-version", argument: "version"},
+	{name: "package-name", argument: "name"},
+	yesFlag,
+}
+
 var commands = map[string]commandSpec{
 	"": {
 		flags:    []flagSpec{{name: "version", short: "V"}},
@@ -71,16 +78,15 @@ var commands = map[string]commandSpec{
 		{name: "versioning", argument: "mode"},
 		yesFlag, {name: "force"},
 	}},
-	"project":        {children: []string{"status"}},
+	"project":        {children: []string{"init", "status"}},
+	"project init":   {flags: setupFlags},
 	"project status": {flags: []flagSpec{formatFlag}},
 	"contract":       {children: []string{"add", "list"}},
-	"contract add": {flags: []flagSpec{
-		{name: "name", short: "n", argument: "name"},
-		{name: "type", short: "t", argument: "type"},
-		{name: "path", short: "p", argument: "path"},
-		{name: "initial-version", argument: "version"},
-		{name: "skip-validation"}, yesFlag,
-	}},
+	"contract add": {flags: append(setupFlags,
+		flagSpec{name: "type", short: "t", argument: "type"},
+		flagSpec{name: "path", short: "p", argument: "path"},
+		flagSpec{name: "skip-validation"},
+	)},
 	"contract list": {flags: []flagSpec{jsonFlag}},
 	"lint":          {flags: []flagSpec{contractFlag, formatFlag, {name: "fail-on-warn"}}},
 	"diff": {flags: []flagSpec{

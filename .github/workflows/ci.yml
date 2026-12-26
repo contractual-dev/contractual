@@ -1,7 +1,6 @@
 name: Continuous Integration
 on:
   pull_request:
-    branches: [next, 'feat/go-*', test/acceptance-features, test/executable-acceptance]
   push:
     branches: [next]
 permissions:
@@ -70,9 +69,9 @@ jobs:
           echo "CONTRACTUAL_NATIVE_CLI=$RUNNER_TEMP/contractual" >> "$GITHUB_ENV"
           echo "CONTRACTUAL_NATIVE_TEST_BRIDGE=$RUNNER_TEMP/contractual-testbridge" >> "$GITHUB_ENV"
       - run: node test-harness/run.mjs all
-      - name: Install the network monitor for project status
+      - name: Install the network monitor for offline workspace tests
         run: command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
-      - name: Test offline project status
+      - name: Test offline project status and workspace setup
         run: pnpm test:e2e --project=project-status
   native-package:
     uses: ./.github/workflows/native-package.yml

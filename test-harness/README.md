@@ -13,15 +13,15 @@ pnpm test:e2e
 
 Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for Playwright regressions or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if generation or either test runner fails.
 
-## Offline project status
+## Offline project status and workspace setup
 
-On Linux with `strace` installed, run the three [project status scenarios](../acceptance/features/project-status.feature) separately.
+On Linux with `strace` installed, the `project-status` project runs [project status](../acceptance/features/project-status.feature) and [workspace setup](../acceptance/features/workspace-setup.feature) together. Setup covers interactive and unattended initialization, adding local contracts and listing contracts with or without an npm manifest.
 
 ```sh
 pnpm test:e2e --project=project-status
 ```
 
-CI runs this command after the unit tests and regressions against the same native CLI. The scenarios run the binary directly without Node or npm on its path and monitor network attempts. Each invocation saves its output and system call trace in `acceptance/dist/results/<test>/status-N.json` and `status-N.trace`. A missing `project status` command fails these checks.
+CI runs this command after the unit tests and regressions against the same native CLI. Each scenario uses its own checkout and runs the binary directly without Node or npm on its path. The tests monitor network attempts and save command output and system call traces under `acceptance/dist/results/<test>/`.
 
 ## Writing tests
 
