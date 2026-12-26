@@ -14,6 +14,12 @@ importers:
 
   .:
     devDependencies:
+      '@cucumber/gherkin':
+        specifier: 39.1.0
+        version: 39.1.0
+      '@cucumber/messages':
+        specifier: 32.3.1
+        version: 32.3.1
       '@playwright/test':
         specifier: 1.61.1
         version: 1.61.1

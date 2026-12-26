@@ -3,8 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expect } from '@playwright/test';
-import { createBdd, test as base } from 'playwright-bdd';
+import { expect, test as base } from '@playwright/test';
 import { member } from '../support/approval.js';
 import { type Approval, type Result, payments, put, run, snapshot, source } from './packages.js';
 import { type Actor, type Hit, Registry } from './verdaccio.js';
@@ -247,4 +246,3 @@ export const test = base.extend<{ lab: Lab }, { journey: Lab }>({
     { scope: 'worker' },
   ],
 });
-export const { Given, When, Then } = createBdd(test);

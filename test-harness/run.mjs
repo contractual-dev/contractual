@@ -1,4 +1,4 @@
-// Native Vitest unit and Playwright-BDD regression harness. The shipping CLI has no bridge commands.
+// Native Vitest unit and Playwright regression harness. The shipping CLI has no bridge commands.
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -240,19 +240,18 @@ function runTool(args, env) {
   });
 }
 
-async function runLane(lane, env, launcher) {
+async function runLane(lane, env, launcher, project) {
   if (lane === 'unit') {
     return runTool(['vitest', 'run', '--config', 'test-harness/vitest.config.ts'], env);
   }
   const config = ['--config', 'acceptance/playwright.config.ts'];
-  const generated = await runTool(['bddgen', ...config], env);
-  if (generated || interrupted) return generated || 1;
+  if (!project) config.push('--project=regression');
   for (const [file, digest] of [
     [launcherPath, launcher.digest],
     [binLauncherPath, launcher.binDigest],
   ]) {
     if (!lstatSync(file).isFile() || sha256(file) !== digest) {
-      throw new Error(`Native CLI launcher changed during test generation: ${file}`);
+      throw new Error(`Native CLI launcher changed before running tests: ${file}`);
     }
   }
   return runTool(['playwright', 'test', ...config, ...process.argv.slice(3)], env);
@@ -302,7 +301,6 @@ async function main() {
       CONTRACTUAL_NATIVE_CLI: cli.executable,
       CONTRACTUAL_NATIVE_TEST_BRIDGE: bridge.executable,
       CONTRACTUAL_NATIVE_TEST_TRACE: trace,
-      CONTRACTUAL_BDD_PROJECT: options.project ?? 'regression',
     };
     const lanes = lane === 'all' ? ['unit', 'e2e'] : [lane];
     for (const current of lanes) {
@@ -317,7 +315,8 @@ async function main() {
             JUNIT_OUTPUT_DIR: output,
             JUNIT_OUTPUT_NAME: `${current}-junit`,
           },
-          launcher
+          launcher,
+          options.project
         );
         if (status) process.exitCode ||= status;
       } finally {

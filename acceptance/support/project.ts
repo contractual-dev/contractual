@@ -11,8 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, relative } from 'node:path';
-import { expect, type TestInfo } from '@playwright/test';
-import { createBdd, test as base } from 'playwright-bdd';
+import { expect, test as base, type TestInfo } from '@playwright/test';
 import { createTempRepo } from './helpers.js';
 
 export { expect };
@@ -258,5 +257,3 @@ export const test = base.extend<{ project: Project }>({
     }
   },
 });
-
-export const { Given, When, Then } = createBdd(test, { tags: '@cli and @J1' });

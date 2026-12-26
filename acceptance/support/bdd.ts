@@ -1,4 +1,4 @@
-import { createBdd, test as base } from 'playwright-bdd';
+import { test as base } from '@playwright/test';
 import type { BridgeState } from '../steps/bridge-state.js';
 import type { CliState } from '../steps/cli-state.js';
 import { createTempGitRepo, createTempRepo, ensureCliBuilt, run } from './helpers.js';
@@ -50,5 +50,3 @@ export const test = base.extend<{ workspace: Workspace; bridge: BridgeState }>({
   },
   bridge: async ({}, use) => use({}),
 });
-
-export const { Given, When, Then } = createBdd(test, { tags: '@regression' });

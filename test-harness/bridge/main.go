@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The test bridge exposes native package calls to Vitest and Playwright-BDD.
+// The test bridge exposes native package calls to Vitest and Playwright.
 package main
 
 import (

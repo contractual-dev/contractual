@@ -3,8 +3,7 @@ import { run as execute } from '../registry/packages.js';
 import { mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expect, type TestInfo } from '@playwright/test';
-import { createBdd, test as base } from 'playwright-bdd';
+import { expect, test as base, type TestInfo } from '@playwright/test';
 import { parse, stringify } from 'yaml';
 import { member } from '../support/approval.js';
 import { createTempRepo, readFile, writeFile } from '../support/helpers.js';
@@ -220,4 +219,3 @@ export const test = base.extend<{
   clone: async ({ acme }, use, info) =>
     use((label, ...args) => new Checkout(acme.base, info, label, acme.remote, args)),
 });
-export const { Given, When, Then } = createBdd(test);
