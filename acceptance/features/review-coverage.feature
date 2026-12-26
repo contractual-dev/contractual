@@ -1,4 +1,4 @@
-@integration @I2
+@acceptance @integration @I2
 Feature: Review the proposed versions using supplied changes and intent
 
   @G6 @C07 @C08 @C11

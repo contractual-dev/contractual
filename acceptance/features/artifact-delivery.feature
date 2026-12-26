@@ -1,4 +1,4 @@
-@cli
+@acceptance @cli
 Feature: Preview and deliver the files a consumer can actually use
   The two-package publication, Payments archive inspection and conditional handoff
   share one isolated J4 journey. Whichever checkpoint runs first starts the journey.

@@ -1,4 +1,4 @@
-@cli @J4
+@acceptance @cli @J4
 Feature: Publish only the approved work to the reviewed npm registry
   Acme uses isolated Git and Verdaccio. The CLI uses native npm when available.
   GitHub delivery is off. Registry requests and accepted writes are observed separately.

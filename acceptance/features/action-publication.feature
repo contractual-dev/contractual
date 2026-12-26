@@ -1,4 +1,4 @@
-@integration
+@acceptance @integration
 Feature: Report publication outcomes and follow up with authorized readers
   Supply all observations in memory. Reuse the recorded shape of T1 and T2 outcomes.
   These checks observe instructions and rendered reports without repeating a publication.

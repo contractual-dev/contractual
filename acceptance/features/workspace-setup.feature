@@ -1,4 +1,4 @@
-@cli @J1
+@acceptance @cli @J1
 Feature: Start a workspace and add local contracts
 
   Background:
