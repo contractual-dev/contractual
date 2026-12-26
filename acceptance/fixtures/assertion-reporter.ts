@@ -57,7 +57,7 @@ export default class AssertionReporter implements Reporter {
       if (step.category !== 'test.step') continue;
       if (/^(Given|When) /.test(step.title)) checking = false;
       if (/^Then /.test(step.title)) checking = true;
-      if (!checking || !/^(Then|And|But) /.test(step.title)) continue;
+      if (!checking || !/^(Then|And|But|\*) /.test(step.title)) continue;
       outcomes++;
       const count = assertions(step.steps);
       if (passed && !count)

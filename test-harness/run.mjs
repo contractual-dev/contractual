@@ -245,7 +245,7 @@ async function runLane(lane, env, launcher, project) {
     return runTool(['vitest', 'run', '--config', 'test-harness/vitest.config.ts'], env);
   }
   const config = ['--config', 'acceptance/playwright.config.ts'];
-  if (!project) config.push('--project=regression');
+  if (!project) config.push('--project=regression', '--project=compatibility');
   for (const [file, digest] of [
     [launcherPath, launcher.digest],
     [binLauncherPath, launcher.binDigest],
@@ -272,11 +272,11 @@ async function main() {
     !['unit', 'e2e', 'all'].includes(lane) ||
     (lane !== 'e2e' && process.argv.length > 3) ||
     (options.project !== undefined &&
-      !/^(regression|project-status|review|registry)$/.test(options.project)) ||
+      !/^(regression|compatibility|project-status|review|registry)$/.test(options.project)) ||
     (options.workers !== undefined && !/^[1-9]\d*$/.test(options.workers))
   ) {
     throw new Error(
-      'Usage: node test-harness/run.mjs [unit|e2e [--project=regression|project-status|review|registry] [--workers=N] [--grep|--grep-invert pattern]|all]'
+      'Usage: node test-harness/run.mjs [unit|e2e [--project=regression|compatibility|project-status|review|registry] [--workers=N] [--grep|--grep-invert pattern]|all]'
     );
   }
   mkdirSync(outputRoot, { recursive: true });

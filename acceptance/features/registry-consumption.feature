@@ -1,4 +1,4 @@
-@cli @J5
+@acceptance @cli @J5
 Feature: Discover and compare packages without a producer checkout
 
   Background:

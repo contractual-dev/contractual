@@ -22,7 +22,9 @@ Feature(project, 'acceptance/features/workspace-version-status.feature', ({ test
 
 `test` is Playwright's native test with extra fixtures. `Scenario` supplies its title and tags. `Feature` and `Rule` group tests with `test.describe`. `Background` runs through `test.beforeEach`. Each awaited callback becomes a `test.step`. Reuse ordinary helpers for repeated actions and keep assertions inside each outcome.
 
-For an outline, loop over `Examples('Review just the <severity> findings')` and register one test per row as in [the order review](../regression/compare-order-snapshots.spec.ts). Use the expanded step text and the string values from `row`. A step with a data table accepts one callback argument providing `rows()` and `hashes()`. Other callbacks take no arguments. Doc strings are unsupported.
+For an outline, loop over `Examples('Review just the <severity> findings')` and register one test per row as in [the order review](../regression/compare-order-snapshots.spec.ts). Use the expanded step text and the string values from `row`. Use `Scenario` for either a Gherkin `Scenario` or its alias `Example`. Use `But` for an exception and `Star` for a literal `*` step, as in the [proposal checklist](../review/review-changesets.spec.ts). Each outcome needs its own assertion.
+
+Steps with a Data Table or a Doc String take exactly one callback argument. Use `input.rows()` or `input.hashes()` for [tabular results](../regression/compare-openapi.spec.ts). Read `input.docString` for the [OpenAPI input schema](../compatibility/openapi-compatibility.spec.ts). The mapper rejects the wrong argument count or reading the wrong kind of argument. Other callbacks take no arguments.
 
 ## Checking drift
 

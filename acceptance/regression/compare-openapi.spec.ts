@@ -19,10 +19,10 @@ const proposals: Record<string, Record<string, string>> = {
   },
   '3.1': {
     'removes /pets/{petId}': 'petstore-31-breaking-endpoint-removed',
-    'stops accepting null in Pet.tag': 'petstore-31-breaking-type-narrowed',
+    'stops returning null in Pet.tag': 'petstore-31-breaking-type-narrowed',
     'requires the new apiKey query parameter': 'petstore-31-breaking-required-param',
     'matches the saved API': 'petstore-31-base',
-    'accepts either an integer or a string for Pet.id': 'petstore-31-nonbreaking-type-widened',
+    'returns an integer or string for Pet.id': 'petstore-31-nonbreaking-type-widened',
     'adds the optional offset query parameter': 'petstore-31-nonbreaking-optional-param',
     'revises summaries and operation text': 'petstore-31-description-changed',
   },
@@ -116,22 +116,51 @@ Feature(base, 'acceptance/features/compare-openapi.feature', ({ test, Scenario, 
     }
   );
 
-  test(
-    ...Scenario('Pet IDs can now be strings as well as integers'),
-    async ({ Given, When, Then, workspace }) => {
-      await Given(
-        'the OpenAPI 3.1 Petstore proposal accepts either an integer or a string for Pet.id',
-        () =>
-          proposePetstoreChange(
-            workspace,
-            '3.1',
-            'accepts either an integer or a string for Pet.id'
-          )
+  for (const example of Examples(
+    'Changing the response type of <field> calls for a <bump> release'
+  )) {
+    test(...example, async ({ Given, When, Then, And, row, workspace }) => {
+      await Given(`the OpenAPI 3.1 Petstore proposal ${row.edit}`, () =>
+        proposePetstoreChange(workspace, '3.1', row.edit)
       );
-      await When('I run "contractual breaking"', () => workspace.run('contractual breaking'));
-      await Then('the command succeeds', () => expectSuccess(workspace));
-    }
-  );
+      await When('I run "contractual breaking --format json"', () =>
+        workspace.run('contractual breaking --format json')
+      );
+      await Then(
+        `the command exits with code ${row.exit} and reports hasBreaking as ${row.breaks}`,
+        () => {
+          expectExitCode(workspace, Number(row.exit));
+          expectBreakingFlag(workspace, row.breaks);
+        }
+      );
+      await And(`the first result suggests a "${row.bump}" version bump`, () => {
+        expect(JSON.parse(workspace.result.stdout).results[0].suggestedBump).toBe(row.bump);
+      });
+      await And(
+        `these responses each report a ${row.severity} "${row.category}" for "${row.field}"`,
+        (table) => {
+          const responses = table.hashes();
+          expect(responses).toEqual([
+            { method: 'GET', route: '/pets', status: '200' },
+            { method: 'POST', route: '/pets', status: '201' },
+            { method: 'GET', route: '/pets/{petId}', status: '200' },
+          ]);
+          const { results } = JSON.parse(workspace.result.stdout);
+          expect(results).toMatchObject([{ contract: petstore.name }]);
+          expect(results[0].changes).toHaveLength(responses.length);
+          const field = row.field.split('.')[1];
+          for (const { method, route, status } of responses) {
+            const operation = '/paths/' + route.replaceAll('/', '~1') + '/' + method.toLowerCase();
+            const items = route === '/pets' && method === 'GET' ? '/items' : '';
+            const path = `${operation}/responses/${status}/content/schema${items}/properties/${field}/type`;
+            expect(results[0].changes).toContainEqual(
+              expect.objectContaining({ path, severity: row.severity, category: row.category })
+            );
+          }
+        }
+      );
+    });
+  }
 
   test(
     ...Scenario('Callers can continue listing pets without pagination'),
@@ -262,13 +291,15 @@ Feature(base, 'acceptance/features/compare-openapi.feature', ({ test, Scenario, 
         workspace.run('contractual diff --format json')
       );
       await Then(
-        'the command succeeds and any Petstore change messages omit both "~1" and "~0"',
+        'the command succeeds and the Petstore change messages omit both "~1" and "~0"',
         () => {
           const slash = '~1';
           const tilde = '~0';
 
           expect(workspace.result.exitCode).toBe(0);
-          for (const { message } of petstoreChanges(workspace.result.stdout)) {
+          const changes = petstoreChanges(workspace.result.stdout);
+          expect(changes.length).toBeGreaterThan(0);
+          for (const { message } of changes) {
             expect(message).not.toContain(slash);
             expect(message).not.toContain(tilde);
           }

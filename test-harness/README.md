@@ -9,9 +9,18 @@ pnpm test:e2e
 ```
 
 - `pnpm test` runs the Go tests and Vitest unit tests.
-- `pnpm test:e2e` runs [native Playwright regressions](../acceptance/regression) without a browser. Each test follows a reviewed [Gherkin feature](../acceptance/features). The suite includes CLI scenarios, calls to Go packages through the test bridge and checks of fixtures and workflow policy.
+- `pnpm test:e2e` runs the regression and OpenAPI compatibility projects without a browser. Both run in CI. Run them separately when comparing results to the inherited suite.
 
-Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for Playwright regressions or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if discovery or either test runner fails.
+## Regression and acceptance
+
+| Command | What it verifies |
+| --- | --- |
+| `pnpm test:e2e --project=regression` | The 362 inherited case IDs, including the original R02-03 skip. R11O-02 and R11O-03 now assert the corrected response behavior. |
+| `pnpm test:e2e --project=compatibility` | Four [OpenAPI acceptance cases](../acceptance/features/openapi-compatibility.feature) verify the exit status, finding, severity, counts and bump for request and response type edits. |
+
+The [scenario guide](../acceptance/README.md) explains the tags. Report these two projects separately. For a historical comparison, the baseline is commit `341235a`. A matching pass count cannot establish identical behavior.
+
+Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for both default Playwright projects or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if discovery or either test runner fails.
 
 Playwright runs independent scenarios and example rows in parallel with up to four workers. Each scenario runs its steps in order. Use one harness invocation per checkout and set the worker count there, for example `pnpm test:e2e --workers=2` or `pnpm test:e2e --project=review --workers=4`. Use `--workers=1` for a serial run.
 
@@ -62,7 +71,7 @@ Vitest discovers unit tests under `packages/` using the [project configuration](
 
 Pair each non-integration feature with a Playwright spec of the same base name, such as [the status feature](../acceptance/features/workspace-version-status.feature) and [its spec](../acceptance/regression/workspace-version-status.spec.ts). Write one native `test()` per scenario or example, with the step callbacks inside the test. Use `Rule` for nested groups and `Background` for per-test setup. Shared behavior belongs in ordinary functions and fixtures.
 
-The [mapper](../acceptance/mapper/README.md) reads the feature, supplies tags and example values, and checks each step's keyword, text and order. Keep assertions inside the corresponding outcome callback. The [reporter](../acceptance/fixtures/assertion-reporter.ts) checks each `Then` and its following `And` or `But` steps for Playwright assertions.
+The [mapper](../acceptance/mapper/README.md) reads the feature, supplies tags and example values, and checks each step's keyword, text and order. Keep assertions inside the corresponding outcome callback. The [reporter](../acceptance/fixtures/assertion-reporter.ts) checks each `Then` and its following `And`, `But` or `*` steps for Playwright assertions.
 
 The runner builds the CLI and the test-only bridge from the current checkout. The [CLI helpers](../acceptance/support/helpers.ts) use temporary launchers in `packages/cli/bin/cli.js` and `packages/cli/dist/commands.js`. The runner restores those paths when the suite finishes. Run one harness invocation at a time per checkout.
 

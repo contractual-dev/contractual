@@ -10,7 +10,7 @@ import {
 } from './contract-checks.js';
 import path from 'node:path';
 import { stringify } from 'yaml';
-import { copyFixture, writeFile } from '../support/helpers.js';
+import { copyFixture, modifyJSON, writeFile } from '../support/helpers.js';
 import {
   compareWithRelease,
   config,
@@ -29,6 +29,15 @@ function removeCustomerEmail(workspace: Workspace) {
 
 function addTrackingNumber(workspace: Workspace) {
   copyFixture('json-schema/order-optional-field-added.json', path.join(workspace.dir, order.path));
+}
+
+function expectOnlyOrderFinding(workspace: Workspace, severity: string, location: string) {
+  const { contracts } = JSON.parse(workspace.result.stdout);
+  expect(contracts).toEqual({
+    'order-schema': expect.objectContaining({
+      changes: [expect.objectContaining({ severity, path: location })],
+    }),
+  });
 }
 
 Feature(
@@ -136,50 +145,41 @@ Feature(
         );
         await Then('the command succeeds', () => expectSuccess(workspace));
         await And(
-          'the JSON report has a contracts object whose first entry, if present, has changes, summary and suggestedBump',
+          'the only order-schema finding in the JSON report is "breaking" at "/properties/customer_email"',
+          () => expectOnlyOrderFinding(workspace, 'breaking', '/properties/customer_email')
+        );
+        await And(
+          'the order-schema report counts one breaking change and suggests a major bump',
           () => {
-            const report = JSON.parse(workspace.result.stdout);
-            expect(report).toHaveProperty('contracts');
-            expect(typeof report.contracts).toBe('object');
-            const entries = Object.values(report.contracts);
-            if (entries.length)
-              for (const field of ['changes', 'summary', 'suggestedBump'])
-                expect(entries[0]).toHaveProperty(field);
+            const { contracts } = JSON.parse(workspace.result.stdout);
+            expect(contracts['order-schema']).toMatchObject({
+              summary: { breaking: 1, nonBreaking: 0, patch: 0, unknown: 0 },
+              suggestedBump: 'major',
+            });
           }
         );
       }
     );
 
     for (const example of Examples('Review just the <severity> findings')) {
-      test(...example, async ({ Given, When, Then, row, workspace }) => {
-        await Given(`the working Order schema ${row.edit}`, () => {
-          switch (row.edit) {
-            case 'omits customer_email':
-              return removeCustomerEmail(workspace);
-
-            case 'adds optional tracking_number':
-              return addTrackingNumber(workspace);
-
-            default:
-              throw new Error('Unknown edit: ' + row.edit);
-          }
+      test(...example, async ({ Given, And, When, Then, row, workspace }) => {
+        await Given('the working Order schema adds optional tracking_number', () =>
+          addTrackingNumber(workspace)
+        );
+        await And('I also remove customer_email from the working Order schema', () => {
+          modifyJSON(workspace.dir, order.path, (document) => {
+            const schema = document as { properties: Record<string, unknown> };
+            delete schema.properties.customer_email;
+            return schema;
+          });
         });
         await When(`I run "contractual diff --severity ${row.severity} --format json"`, () =>
           workspace.run(`contractual diff --severity ${row.severity} --format json`)
         );
-        await Then(
-          `the command succeeds and any changes in the JSON report have severity "${row.severity}"`,
-          () => {
-            const severity = row.severity;
-
-            expect(workspace.result.exitCode).toBe(0);
-            const contracts: Record<string, { changes: { severity: string }[] }> = JSON.parse(
-              workspace.result.stdout
-            ).contracts;
-            for (const contract of Object.values(contracts)) {
-              for (const change of contract.changes) expect(change.severity).toBe(severity);
-            }
-          }
+        await Then('the command succeeds', () => expectSuccess(workspace));
+        await And(
+          `the only order-schema finding in the JSON report is "${row.severity}" at "${row.path}"`,
+          () => expectOnlyOrderFinding(workspace, row.severity, row.path)
         );
       });
     }

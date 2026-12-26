@@ -1,4 +1,4 @@
-@integration
+@acceptance @integration
 Feature: Hand an approved release from the Release workflow to Publish
   The Action consumes event, tag, Git approval and permission facts in memory.
   Actual ref operations belong to G4. Hosted triggers and permission enforcement require separate evidence.

@@ -35,22 +35,25 @@ Feature: Review an edit to orders before preparing a release
     Given the working Order schema omits customer_email
     When I run "contractual diff --format json"
     Then the command succeeds
-    And the JSON report has a contracts object whose first entry, if present, has changes, summary and suggestedBump
+    And the only order-schema finding in the JSON report is "breaking" at "/properties/customer_email"
+    And the order-schema report counts one breaking change and suggests a major bump
 
   Scenario Outline: Review just the <severity> findings
-    Given the working Order schema <edit>
+    Given the working Order schema adds optional tracking_number
+    And I also remove customer_email from the working Order schema
     When I run "contractual diff --severity <severity> --format json"
-    Then the command succeeds and any changes in the JSON report have severity "<severity>"
+    Then the command succeeds
+    And the only order-schema finding in the JSON report is "<severity>" at "<path>"
 
     @R16-06
     Examples: A customer detail disappears
-      | edit                 | severity |
-      | omits customer_email | breaking |
+      | severity | path                       |
+      | breaking | /properties/customer_email |
 
     @R16-07
     Examples: An optional shipment detail appears
-      | edit                          | severity     |
-      | adds optional tracking_number | non-breaking |
+      | severity     | path                        |
+      | non-breaking | /properties/tracking_number |
 
   @R16-08
   Scenario: A reviewer asks where the edit occurred

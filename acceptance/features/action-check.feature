@@ -1,4 +1,4 @@
-@integration
+@acceptance @integration
 Feature: Give reviewers an accurate check for the current PR head
   All event, permission and CLI results are supplied in memory.
   Observe proposed GitHub operations and rendered evidence without making API calls.

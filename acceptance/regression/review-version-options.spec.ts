@@ -88,14 +88,22 @@ Feature(base, 'acceptance/features/review-version-options.feature', ({ test, Rul
           workspace.run('contractual version --json --dry-run')
         );
         await Then('the command succeeds', () => expectSuccess(workspace));
-        await And('the JSON report marks dryRun as true and includes bumps', () => {
-          const report = JSON.parse(workspace.result.stdout);
-          expect(report.dryRun).toBe(true);
-          expect(report.bumps).toBeDefined();
-        });
+        await And(
+          'the JSON preview shows a single major bump for order-schema from 1.0.0 to 2.0.0',
+          () => {
+            expect(JSON.parse(workspace.result.stdout)).toMatchObject({
+              dryRun: true,
+              changesets: 1,
+              bumps: [{ contract: 'order-schema', current: '1.0.0', next: '2.0.0', type: 'major' }],
+            });
+          }
+        );
         await And('the recorded version of order-schema is 1.0.0', () =>
           expectVersion(workspace, 'order-schema', '1.0.0')
         );
+        await And('breaking.md is still pending', () => {
+          expect(listFiles(workspace.dir, '.contractual/changesets')).toContain('breaking.md');
+        });
       }
     );
   });
@@ -129,22 +137,13 @@ Feature(base, 'acceptance/features/review-version-options.feature', ({ test, Rul
           workspace.run('contractual version --json')
         );
         await Then('the command succeeds', () => expectSuccess(workspace));
-        await And('the JSON report includes a list of bumps', () => {
-          const report = JSON.parse(workspace.result.stdout);
-          expect(report.bumps).toBeDefined();
-          expect(Array.isArray(report.bumps)).toBe(true);
-        });
         await And(
-          'if the list has an entry, the first describes a minor increase for order-schema from 1.0.0 to 1.1.0',
+          'the JSON report shows a single minor bump for order-schema from 1.0.0 to 1.1.0',
           () => {
-            const { bumps } = JSON.parse(workspace.result.stdout);
-            expect(Array.isArray(bumps)).toBe(true);
-            if (bumps.length) {
-              expect(bumps[0].contract).toBe('order-schema');
-              expect(bumps[0].old).toBe('1.0.0');
-              expect(bumps[0].new).toBe('1.1.0');
-              expect(bumps[0].type).toBe('minor');
-            }
+            expect(JSON.parse(workspace.result.stdout)).toMatchObject({
+              changesets: 1,
+              bumps: [{ contract: 'order-schema', old: '1.0.0', new: '1.1.0', type: 'minor' }],
+            });
           }
         );
       }

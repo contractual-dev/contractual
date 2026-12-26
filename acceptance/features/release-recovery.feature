@@ -1,4 +1,4 @@
-@cli @C21 @J4
+@acceptance @cli @C21 @J4
 Feature: Recover an older approval after an interrupted upload
   The CLI sees the same timeout in both cases. An independent reader can tell what Verdaccio stored.
   The retry has access only to Git, the registry and current credentials.

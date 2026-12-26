@@ -1,10 +1,22 @@
 import { basename } from 'node:path';
-import type { PickleTable } from '@cucumber/messages';
 import { test as base, mergeTests, type TestType } from '@playwright/test';
 import { readFeature } from './gherkin.js';
 
-export class DataTable {
-  constructor(private readonly table: PickleTable) {}
+type Case = ReturnType<typeof readFeature>['cases'][number];
+type Argument = NonNullable<Case['steps'][number]['argument']>;
+
+export class StepArgument {
+  constructor(private readonly value: Argument) {}
+
+  get docString() {
+    if (!this.value.docString) throw Error('Expected a Doc String');
+    return this.value.docString.content;
+  }
+
+  private get table() {
+    if (!this.value.dataTable) throw Error('Expected a Data Table');
+    return this.value.dataTable;
+  }
 
   rows() {
     return this.table.rows.slice(1).map((row) => row.cells.map((cell) => cell.value));
@@ -16,15 +28,14 @@ export class DataTable {
   }
 }
 
-type Case = ReturnType<typeof readFeature>['cases'][number];
-type Step = <T>(text: string, run: (table: DataTable) => T | Promise<T>) => Promise<T>;
+type Step = <T>(text: string, run: (input: StepArgument) => T | Promise<T>) => Promise<T>;
 
-function invoke<T>(run: (table: DataTable) => T, table?: PickleTable) {
-  if (table) return run(new DataTable(table));
+function invoke<T>(run: (input: StepArgument) => T, argument?: Argument) {
+  if (argument) return run(new StepArgument(argument));
   return (run as () => T)();
 }
 
-type Fixtures = Record<'Given' | 'When' | 'Then' | 'And' | 'But', Step> & {
+type Fixtures = Record<'Given' | 'When' | 'Then' | 'And' | 'But' | 'Star', Step> & {
   row: Case['values'];
   check: (keyword: string) => Step;
 };
@@ -45,11 +56,11 @@ function steps(file: string, selected: Map<string, Case>) {
           const next = steps[i];
           if (actual !== next?.label)
             throw Error('Expected ' + (next?.label ?? 'end') + ', got ' + actual);
-          const table = next.argument?.dataTable;
-          if (next.argument?.docString || run.length !== (table ? 1 : 0))
+          const argument = next.argument;
+          if (run.length !== (argument ? 1 : 0))
             throw Error('Unexpected step arguments for ' + actual);
           i++;
-          return base.step(actual, async () => invoke(run, table));
+          return base.step(actual, async () => invoke(run, argument));
         });
         if (info.status === 'passed' && i !== steps.length)
           throw Error('Missing step: ' + steps[i].label);
@@ -61,6 +72,7 @@ function steps(file: string, selected: Map<string, Case>) {
     Then: ({ check }, use) => use(check('Then')),
     And: ({ check }, use) => use(check('And')),
     But: ({ check }, use) => use(check('But')),
+    Star: ({ check }, use) => use(check('*')),
   });
 }
 

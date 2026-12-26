@@ -1,4 +1,4 @@
-@cli @J2
+@acceptance @cli @J2
 Feature: Compare Payments against the intended Git history
 
   @C07 @G1

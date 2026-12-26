@@ -33,11 +33,14 @@ func classifyOpenAPIChange(change types.RawChange, newSpec any, oldUsesNullable,
 	if change.EnumConstraintEquivalent.Or(false) {
 		return types.SeverityNonBreaking
 	}
-	// A oneOf branch change can introduce overlap, so both directions of
-	// enum changes are conservatively breaking.
-	if strings.HasPrefix(string(change.Type), "enum-") && oneOfPath.MatchString(change.Path) {
+	// A value must match exactly one branch. Adding or removing a type
+	// or enum value can make a previously overlapping value valid or vice versa.
+	typeSetChanged := change.Type == types.ChangeTypeTypeWidened || change.Type == types.ChangeTypeTypeNarrowed
+	if (typeSetChanged || strings.HasPrefix(string(change.Type), "enum-")) && oneOfPath.MatchString(change.Path) {
 		return types.SeverityBreaking
 	}
+	// Responses must stay within the types existing clients accept.
+	// Request schemas retain the core input compatibility rules.
 	if change.SchemaDirection.Or("") == types.SchemaDirectionOutput {
 		switch change.Type {
 		case types.ChangeTypeEnumValueRemoved:
@@ -46,9 +49,9 @@ func classifyOpenAPIChange(change types.RawChange, newSpec any, oldUsesNullable,
 				return types.SeverityBreaking
 			}
 			return types.SeverityNonBreaking
-		case types.ChangeTypeEnumValueAdded, types.ChangeTypeEnumRemoved, types.ChangeTypeRequiredRemoved:
+		case types.ChangeTypeTypeWidened, types.ChangeTypeEnumValueAdded, types.ChangeTypeEnumRemoved, types.ChangeTypeRequiredRemoved:
 			return types.SeverityBreaking
-		case types.ChangeTypeEnumAdded, types.ChangeTypeRequiredAdded:
+		case types.ChangeTypeTypeNarrowed, types.ChangeTypeEnumAdded, types.ChangeTypeRequiredAdded:
 			return types.SeverityNonBreaking
 		}
 	}

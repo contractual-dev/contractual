@@ -12,6 +12,7 @@ const sharedPublication = receiver && existsSync(receiver)
 export default defineConfig({
   projects: [
     { name: 'regression', testDir: 'regression' },
+    { name: 'compatibility', testDir: 'compatibility' },
     { name: 'project-status', testDir: 'workspace' },
     { name: 'review', testDir: 'review' },
     // Both groups are selectable with --project=registry.
