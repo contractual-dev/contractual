@@ -222,7 +222,7 @@
       "changes": [
         {
           "path": "/paths/~1pets/get/responses/200/content/schema/items/properties/tag/type",
-          "severity": "breaking",
+          "severity": "non-breaking",
           "category": "type-narrowed",
           "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets]/get/responses/200/content/schema/items/properties/tag/type",
           "oldValue": [
@@ -233,7 +233,7 @@
         },
         {
           "path": "/paths/~1pets/post/responses/201/content/schema/properties/tag/type",
-          "severity": "breaking",
+          "severity": "non-breaking",
           "category": "type-narrowed",
           "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets]/post/responses/201/content/schema/properties/tag/type",
           "oldValue": [
@@ -244,7 +244,7 @@
         },
         {
           "path": "/paths/~1pets~1{petId}/get/responses/200/content/schema/properties/tag/type",
-          "severity": "breaking",
+          "severity": "non-breaking",
           "category": "type-narrowed",
           "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets/{petId}]/get/responses/200/content/schema/properties/tag/type",
           "oldValue": [
@@ -255,12 +255,12 @@
         }
       ],
       "summary": {
-        "breaking": 3,
-        "nonBreaking": 0,
+        "breaking": 0,
+        "nonBreaking": 3,
         "patch": 0,
         "unknown": 0
       },
-      "suggestedBump": "major"
+      "suggestedBump": "minor"
     }
   },
   {
@@ -271,7 +271,7 @@
       "changes": [
         {
           "path": "/paths/~1pets/get/responses/200/content/schema/items/properties/id/type",
-          "severity": "non-breaking",
+          "severity": "breaking",
           "category": "type-widened",
           "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets]/get/responses/200/content/schema/items/properties/id/type",
           "oldValue": "integer",
@@ -282,7 +282,7 @@
         },
         {
           "path": "/paths/~1pets/post/responses/201/content/schema/properties/id/type",
-          "severity": "non-breaking",
+          "severity": "breaking",
           "category": "type-widened",
           "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets]/post/responses/201/content/schema/properties/id/type",
           "oldValue": "integer",
@@ -293,7 +293,7 @@
         },
         {
           "path": "/paths/~1pets~1{petId}/get/responses/200/content/schema/properties/id/type",
-          "severity": "non-breaking",
+          "severity": "breaking",
           "category": "type-widened",
           "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets/{petId}]/get/responses/200/content/schema/properties/id/type",
           "oldValue": "integer",
@@ -304,12 +304,12 @@
         }
       ],
       "summary": {
-        "breaking": 0,
-        "nonBreaking": 3,
+        "breaking": 3,
+        "nonBreaking": 0,
         "patch": 0,
         "unknown": 0
       },
-      "suggestedBump": "minor"
+      "suggestedBump": "major"
     }
   },
   {

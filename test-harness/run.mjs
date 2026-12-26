@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const outputRoot = path.join(root, 'test-harness/dist');
@@ -254,15 +255,30 @@ async function runLane(lane, env, launcher) {
       throw new Error(`Native CLI launcher changed during test generation: ${file}`);
     }
   }
-  const project = process.argv[3] ?? '--project=regression';
-  return runTool(['playwright', 'test', ...config, project], env);
+  return runTool(['playwright', 'test', ...config, ...process.argv.slice(3)], env);
 }
 
 async function main() {
   const lane = process.argv[2] ?? 'all';
-  const statusOnly = lane === 'e2e' && process.argv[3] === '--project=project-status';
-  if (!['unit', 'e2e', 'all'].includes(lane) || process.argv.length > (statusOnly ? 4 : 3)) {
-    throw new Error('Usage: node test-harness/run.mjs [unit|e2e [--project=project-status]|all]');
+  const { values: options } = parseArgs({
+    args: process.argv.slice(3),
+    options: {
+      project: { type: 'string' },
+      workers: { type: 'string' },
+      grep: { type: 'string' },
+      'grep-invert': { type: 'string' },
+    },
+  });
+  if (
+    !['unit', 'e2e', 'all'].includes(lane) ||
+    (lane !== 'e2e' && process.argv.length > 3) ||
+    (options.project !== undefined &&
+      !/^(regression|compatibility|project-status|review|registry)$/.test(options.project)) ||
+    (options.workers !== undefined && !/^[1-9]\d*$/.test(options.workers))
+  ) {
+    throw new Error(
+      'Usage: node test-harness/run.mjs [unit|e2e [--project=regression|compatibility|project-status|review|registry] [--workers=N] [--grep|--grep-invert pattern]|all]'
+    );
   }
   mkdirSync(outputRoot, { recursive: true });
   const lock = path.join(outputRoot, 'harness.lock');
@@ -286,6 +302,7 @@ async function main() {
       CONTRACTUAL_NATIVE_CLI: cli.executable,
       CONTRACTUAL_NATIVE_TEST_BRIDGE: bridge.executable,
       CONTRACTUAL_NATIVE_TEST_TRACE: trace,
+      CONTRACTUAL_BDD_PROJECT: options.project ?? 'regression,compatibility',
     };
     const lanes = lane === 'all' ? ['unit', 'e2e'] : [lane];
     for (const current of lanes) {

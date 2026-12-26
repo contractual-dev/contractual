@@ -51,4 +51,6 @@ export const test = base.extend<{ workspace: Workspace; bridge: BridgeState }>({
   bridge: async ({}, use) => use({}),
 });
 
-export const { Given, When, Then } = createBdd(test, { tags: '@regression' });
+export const { Given, When, Then } = createBdd(test, {
+  tags: '@regression or @openapi-compatibility',
+});

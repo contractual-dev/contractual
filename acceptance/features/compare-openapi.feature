@@ -23,13 +23,6 @@ Feature: Review the impact of an OpenAPI change on existing clients
       | format | edit                                  | promise           |
       | 3.0    | changes Order.id from integer to text | numeric order IDs |
 
-    # Historical defect. Pet.tag is returned in responses. Dropping null is safe.
-    # See openapi-compatibility.feature for the required direction of compatibility.
-    @R11O-02 @known-defect
-    Examples: A pet without a tag
-      | format | edit                            | promise           |
-      | 3.1    | stops accepting null in Pet.tag | null as a pet tag |
-
     @R13O-02
     Examples: Listing pets without an API key
       | format | edit                                    | promise                    |
@@ -74,12 +67,26 @@ Feature: Review the impact of an OpenAPI change on existing clients
     Then the command succeeds
     And the output describes a non-breaking change, a minor release or no breaks
 
-  # Historical defect. A server that returns string IDs can break an integer client.
-  @R11O-03 @known-defect
-  Scenario: Pet IDs can now be strings as well as integers
-    Given the OpenAPI 3.1 Petstore proposal accepts either an integer or a string for Pet.id
-    When I run "contractual breaking"
-    Then the command succeeds
+  Scenario Outline: Changing the response type of <field> calls for a <bump> release
+    Given the OpenAPI 3.1 Petstore proposal <edit>
+    When I run "contractual breaking --format json"
+    Then the command exits with code <exit> and reports hasBreaking as <breaks>
+    And the first result suggests a "<bump>" version bump
+    And these responses each report a <severity> "<category>" for "<field>"
+      | method | route         | status |
+      | GET    | /pets         | 200    |
+      | POST   | /pets         | 201    |
+      | GET    | /pets/{petId} | 200    |
+
+    @R11O-02 @corrected
+    Examples: Clients already handle a string tag
+      | field   | edit                            | exit | breaks | bump  | severity     | category      |
+      | Pet.tag | stops returning null in Pet.tag | 0    | false  | minor | non-breaking | type-narrowed |
+
+    @R11O-03 @corrected
+    Examples: Clients that require integer IDs can receive a string
+      | field  | edit                                    | exit | breaks | bump  | severity | category     |
+      | Pet.id | returns an integer or string for Pet.id | 1    | true   | major | breaking | type-widened |
 
   @R13O-01
   Scenario: Callers can continue listing pets without pagination
@@ -143,7 +150,7 @@ Feature: Review the impact of an OpenAPI change on existing clients
   Scenario: Reviewers see route text without JSON Pointer escapes
     Given the OpenAPI 3.0 Petstore proposal removes /pet/findByTags
     When I run "contractual diff --format json"
-    Then the command succeeds and any Petstore change messages omit both "~1" and "~0"
+    Then the command succeeds and the Petstore change messages omit both "~1" and "~0"
 
   Scenario Outline: Documentation edits leave the OpenAPI <format> compatibility check green
     Given the OpenAPI <format> Petstore proposal <edit>
