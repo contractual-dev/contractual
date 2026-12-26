@@ -273,11 +273,11 @@ async function main() {
     !['unit', 'e2e', 'all'].includes(lane) ||
     (lane !== 'e2e' && process.argv.length > 3) ||
     (options.project !== undefined &&
-      !/^(regression|project-status|review|registry)$/.test(options.project)) ||
+      !/^(regression|compatibility|project-status|review|registry)$/.test(options.project)) ||
     (options.workers !== undefined && !/^[1-9]\d*$/.test(options.workers))
   ) {
     throw new Error(
-      'Usage: node test-harness/run.mjs [unit|e2e [--project=regression|project-status|review|registry] [--workers=N] [--grep|--grep-invert pattern]|all]'
+      'Usage: node test-harness/run.mjs [unit|e2e [--project=regression|compatibility|project-status|review|registry] [--workers=N] [--grep|--grep-invert pattern]|all]'
     );
   }
   mkdirSync(outputRoot, { recursive: true });
@@ -302,7 +302,7 @@ async function main() {
       CONTRACTUAL_NATIVE_CLI: cli.executable,
       CONTRACTUAL_NATIVE_TEST_BRIDGE: bridge.executable,
       CONTRACTUAL_NATIVE_TEST_TRACE: trace,
-      CONTRACTUAL_BDD_PROJECT: options.project ?? 'regression',
+      CONTRACTUAL_BDD_PROJECT: options.project ?? 'regression,compatibility',
     };
     const lanes = lane === 'all' ? ['unit', 'e2e'] : [lane];
     for (const current of lanes) {

@@ -10,6 +10,7 @@ import {
   expect,
   success,
   member,
+  identity,
   api,
   record,
   changes,
@@ -213,6 +214,58 @@ Then('application creates no approval, release tag or registry write', ({ acme }
   expect(acme.refs()).toEqual(acme.before.refs);
   acme.expectOffline(5);
 });
+
+Given(/^main has removed GET \/legacy-payments with a major changeset for Payments$/, ({ acme }) => {
+  acme.write(document, stringify(api(payments, '2.4.0', false)));
+  propose(acme.dir, 'remove.md', { [payments]: 'major' }, 'Remove legacy payments');
+  acme.commit('Remove legacy payments');
+  acme.share();
+});
+Given('I start a version proposal branch from main', ({ acme }) => {
+  acme.git('switch', '-qc', 'version-payments');
+});
+When('I commit the Payments 3.0.0 proposal on that branch', ({ acme }) => {
+  success(acme.result);
+  expect(acme.refs()).toEqual(acme.before.refs);
+  expect(acme.data(record).contracts).toMatchObject([{ name: payments, version: '3.0.0' }]);
+  expect(acme.data(root(payments) + 'version.json')).toEqual({ version: '3.0.0' });
+  expect(acme.data(document).paths).not.toHaveProperty('/legacy-payments');
+  expect(pending(acme.dir)).toEqual([]);
+  acme.commit('Propose Payments 3.0.0');
+  acme.share('version-payments');
+  acme.remember();
+});
+Then('the comparison still uses the approval for Payments 2.4.0', ({ acme }) => {
+  expect(JSON.parse(success(acme.result))).toMatchObject({
+    command: 'contract diff',
+    success: true,
+    baseSha: acme.r1.sha,
+  });
+  expect(acme.state()).toEqual(acme.before);
+});
+When('I land the unchanged proposal on main', ({ acme }) => {
+  expect(acme.state()).toEqual(acme.before);
+  const tree = acme.git('rev-parse', 'HEAD^{tree}');
+  acme.git('switch', '-q', 'main');
+  acme.git('merge', '--quiet', '--squash', 'version-payments');
+  acme.r2 = identity(acme.commit('Approve Payments 3.0.0'), acme.data(record).words);
+  acme.share();
+  expect(acme.git('rev-parse', 'origin/main^{tree}')).toBe(tree);
+  expect(acme.r2.sha).not.toBe(acme.git('rev-parse', 'version-payments'));
+  acme.remember();
+});
+Then(
+  'the comparison uses the new approval for Payments 3.0.0 and reports no changes',
+  ({ acme }) => {
+    const report = JSON.parse(success(acme.result));
+    expect(report).toMatchObject({ command: 'contract diff', success: true, baseSha: acme.r2.sha });
+    expect(report.findings).toEqual([]);
+    acme.expectNoFetch();
+    expect(acme.state()).toEqual(acme.before);
+    acme.expectOffline(4);
+  }
+);
+
 Given('no local contract is named refunds-api', ({ acme }) =>
   expect(existsSync(join(acme.dir, root('refunds-api')))).toBe(false)
 );
@@ -262,6 +315,28 @@ Then('the changelog includes the fix and omits the withdrawn endpoint', ({ acme 
   expect(log).toContain('Correct Payments guide');
   expect(log).not.toMatch(/refunds|endpoint/i);
 });
+
+Given('the distributed Orders guide has a patch request', ({ acme }) => {
+  acme.write(root(orders) + 'guide.md', '# Corrected guide\n');
+  propose(acme.dir, 'orders.md', { [orders]: 'patch' }, 'Correct Orders guide');
+});
+When('I save the valid preview for Payments 2.5.0 and Orders 1.8.3', ({ acme }) => {
+  const preview = success(acme.run(plan));
+  const { contracts } = JSON.parse(preview);
+  expect(contracts).toHaveLength(2);
+  expect(contracts).toContainEqual(expect.objectContaining({ name: payments, version: '2.5.0' }));
+  expect(contracts).toContainEqual(expect.objectContaining({ name: orders, version: '1.8.3' }));
+  acme.expectUnchanged();
+  acme.write('preview.json', preview);
+});
+When(/^I remove GET \/legacy-payments without changing either request$/, ({ acme }) => {
+  const spec = acme.data(document);
+  expect(spec.paths['/legacy-payments'].get).toBeDefined();
+  delete spec.paths['/legacy-payments'];
+  acme.write(document, stringify(spec));
+  expect(pending(acme.dir).sort()).toEqual(['endpoint.md', 'orders.md']);
+});
+
 Given('Payments has lost a route and has only a minor request', ({ acme }) => {
   acme.write(document, stringify(api(payments, '2.4.0', false)));
   propose(acme.dir, 'withdraw.md', { [payments]: 'minor' }, 'Remove legacy payments');
@@ -304,7 +379,10 @@ Then('the command fails and explains how to repair the version mismatch', ({ acm
 });
 Then(
   'all pending entries, versions, manifests, changelogs, approvals and the proposal are unchanged',
-  ({ acme }) => acme.expectUnchanged()
+  ({ acme }) => {
+    acme.expectUnchanged();
+    expect(acme.state()).toEqual(acme.before);
+  }
 );
 Given(
   /^Payments OpenAPI info\.version is 1\.0\.0 with synchronization (enabled|disabled)$/,

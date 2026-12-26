@@ -23,30 +23,26 @@ Then('the report identifies itself as a preview of order-schema from 1.0.0', ({ 
 Then('it shows the proposed 1.1.0 version or a minor increase', ({ workspace }) => {
   expect(workspace.result.stdout).toMatch(/1\.1\.0|minor/);
 });
-Then('fix.md is still pending', ({ workspace }) => {
-  expect(listFiles(workspace.dir, '.contractual/changesets')).toContain('fix.md');
-});
-Then('the JSON report marks dryRun as true and includes bumps', ({ workspace }) => {
-  const report = JSON.parse(workspace.result.stdout);
-  expect(report.dryRun).toBe(true);
-  expect(report.bumps).toBeDefined();
-});
-Then('the JSON report includes a list of bumps', ({ workspace }) => {
-  const report = JSON.parse(workspace.result.stdout);
-  expect(report.bumps).toBeDefined();
-  expect(Array.isArray(report.bumps)).toBe(true);
+Then(/^(fix|breaking)\.md is still pending$/, ({ workspace }, file: string) => {
+  expect(listFiles(workspace.dir, '.contractual/changesets')).toContain(file + '.md');
 });
 Then(
-  'if the list has an entry, the first describes a minor increase for order-schema from 1.0.0 to 1.1.0',
+  'the JSON preview shows a single major bump for order-schema from 1.0.0 to 2.0.0',
   ({ workspace }) => {
-    const { bumps } = JSON.parse(workspace.result.stdout);
-    expect(Array.isArray(bumps)).toBe(true);
-    if (bumps.length) {
-      expect(bumps[0].contract).toBe('order-schema');
-      expect(bumps[0].old).toBe('1.0.0');
-      expect(bumps[0].new).toBe('1.1.0');
-      expect(bumps[0].type).toBe('minor');
-    }
+    expect(JSON.parse(workspace.result.stdout)).toMatchObject({
+      dryRun: true,
+      changesets: 1,
+      bumps: [{ contract: 'order-schema', current: '1.0.0', next: '2.0.0', type: 'major' }],
+    });
+  }
+);
+Then(
+  'the JSON report shows a single minor bump for order-schema from 1.0.0 to 1.1.0',
+  ({ workspace }) => {
+    expect(JSON.parse(workspace.result.stdout)).toMatchObject({
+      changesets: 1,
+      bumps: [{ contract: 'order-schema', old: '1.0.0', new: '1.1.0', type: 'minor' }],
+    });
   }
 );
 Then('the JSON report lists no bumps and counts zero changesets', ({ workspace }) => {

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { stringify } from 'yaml';
 import { Given, Then, expect } from '../support/bdd.js';
-import { copyFixture, writeFile } from '../support/helpers.js';
+import { copyFixture, modifyJSON, writeFile } from '../support/helpers.js';
 import { compareWithRelease, config, order, orderFile, saveRelease } from './project-documents.js';
 
 Given(
@@ -21,6 +21,14 @@ Given('the working Order schema omits customer_email', ({ workspace }) => {
 
 Given('the working Order schema adds optional tracking_number', ({ workspace }) => {
   copyFixture('json-schema/order-optional-field-added.json', path.join(workspace.dir, order.path));
+});
+
+Given('I also remove customer_email from the working Order schema', ({ workspace }) => {
+  modifyJSON(workspace.dir, order.path, (document) => {
+    const schema = document as { properties: Record<string, unknown> };
+    delete schema.properties.customer_email;
+    return schema;
+  });
 });
 
 Given(
@@ -55,28 +63,25 @@ Then(
 );
 
 Then(
-  'the JSON report has a contracts object whose first entry, if present, has changes, summary and suggestedBump',
-  ({ workspace }) => {
-    const report = JSON.parse(workspace.result.stdout);
-    expect(report).toHaveProperty('contracts');
-    expect(typeof report.contracts).toBe('object');
-    const entries = Object.values(report.contracts);
-    if (entries.length)
-      for (const field of ['changes', 'summary', 'suggestedBump'])
-        expect(entries[0]).toHaveProperty(field);
+  'the only order-schema finding in the JSON report is {string} at {string}',
+  ({ workspace }, severity: string, location: string) => {
+    const { contracts } = JSON.parse(workspace.result.stdout);
+    expect(contracts).toEqual({
+      'order-schema': expect.objectContaining({
+        changes: [expect.objectContaining({ severity, path: location })],
+      }),
+    });
   }
 );
 
 Then(
-  'the command succeeds and any changes in the JSON report have severity {string}',
-  ({ workspace }, severity: string) => {
-    expect(workspace.result.exitCode).toBe(0);
-    const contracts: Record<string, { changes: { severity: string }[] }> = JSON.parse(
-      workspace.result.stdout
-    ).contracts;
-    for (const contract of Object.values(contracts)) {
-      for (const change of contract.changes) expect(change.severity).toBe(severity);
-    }
+  'the order-schema report counts one breaking change and suggests a major bump',
+  ({ workspace }) => {
+    const { contracts } = JSON.parse(workspace.result.stdout);
+    expect(contracts['order-schema']).toMatchObject({
+      summary: { breaking: 1, nonBreaking: 0, patch: 0, unknown: 0 },
+      suggestedBump: 'major',
+    });
   }
 );
 

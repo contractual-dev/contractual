@@ -13,6 +13,11 @@ const projects = [
     steps,
   },
   {
+    name: 'compatibility',
+    features: 'features/openapi-compatibility.feature',
+    steps,
+  },
+  {
     name: 'project-status',
     features: ['features/project-status.feature', 'features/workspace-setup.feature'],
     steps,
@@ -44,7 +49,7 @@ const projects = [
     steps: 'registry/*.ts',
   },
 ];
-const selected = process.env.CONTRACTUAL_BDD_PROJECT;
+const selected = process.env.CONTRACTUAL_BDD_PROJECT?.split(',');
 // Without a receiver H1 fails before using J4. Keep that failure off the shared worker.
 const receiver = process.env.CONTRACTUAL_NATIVE_HANDOFF;
 const sharedPublication = receiver && existsSync(receiver)
@@ -53,7 +58,7 @@ const sharedPublication = receiver && existsSync(receiver)
 
 export default defineConfig({
   projects: projects
-    .filter(({ name }) => !selected || selected === name)
+    .filter(({ name }) => !selected || selected.includes(name))
     .flatMap((project) => {
       const suite = defineBddProject({
         ...project,

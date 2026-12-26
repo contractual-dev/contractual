@@ -9,9 +9,18 @@ pnpm test:e2e
 ```
 
 - `pnpm test` runs the Go tests and Vitest unit tests.
-- `pnpm test:e2e` generates Playwright tests from the [Gherkin features](../acceptance/features) tagged `@regression` and runs them without a browser. The suite includes CLI scenarios, calls to Go packages through the test bridge and checks of fixtures and workflow policy.
+- `pnpm test:e2e` runs the regression and OpenAPI compatibility projects without a browser. Both run in CI. Run them separately when comparing results to the inherited suite.
 
-Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for Playwright regressions or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if generation or either test runner fails.
+## Regression and acceptance
+
+| Command | What it verifies |
+| --- | --- |
+| `pnpm test:e2e --project=regression` | The 362 inherited case IDs, including the original R02-03 skip. R11O-02 and R11O-03 now assert the corrected response behavior. |
+| `pnpm test:e2e --project=compatibility` | Four [OpenAPI acceptance cases](../acceptance/features/openapi-compatibility.feature) verify the exit status, finding, severity, counts and bump for request and response type edits. |
+
+The [scenario guide](../acceptance/README.md) explains the tags. Report these two projects separately. For a historical comparison, the baseline is commit `341235a`. A matching pass count cannot establish identical behavior.
+
+Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for both default Playwright projects or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if generation or either test runner fails.
 
 Playwright runs independent scenarios and example rows in parallel with up to four workers. Each scenario runs its steps in order. Use one harness invocation per checkout and set the worker count there, for example `pnpm test:e2e --workers=2` or `pnpm test:e2e --project=review --workers=4`. Use `--workers=1` for a serial run.
 
@@ -27,7 +36,7 @@ CI runs this command after the unit tests and regressions against the same nativ
 
 ## Next-beta acceptance tests
 
-The [features](../acceptance/features) describe both current and planned behavior. Generate all Playwright tests to check for missing step definitions. This checks bindings only.
+The remaining `@acceptance` [features](../acceptance/features) include planned behavior. Generate all Playwright tests to check for missing step definitions. This checks bindings only.
 
 ```sh
 pnpm exec bddgen --config acceptance/playwright.config.ts
@@ -60,7 +69,9 @@ Keep the result of a failed prerequisite separate from a failed product assertio
 
 Vitest discovers unit tests under `packages/` using the [project configuration](../vitest.config.ts). The [native import mapping](config.ts) resolves runtime imports to [test adapters](adapters) that call the Go test bridge.
 
-Playwright-BDD matches each sentence directly to a [step definition](../acceptance/steps). For example, the [lint scenarios](../acceptance/features/lint-documents.feature) use [lint checks](../acceptance/steps/lint-documents.ts) alongside shared [commands and exit checks](../acceptance/steps/commands.ts). Each scenario has its own [workspace or bridge state](../acceptance/support/bdd.ts). Put the assertion for each outcome in the corresponding step. The [reporter](../acceptance/fixtures/assertion-reporter.ts) checks each `Then` and its following `And` or `But` steps for Playwright assertions.
+Group decisions under `Rule`. Use a short `Background` for shared setup, a `Scenario` or `Example` for one decision, and a `Scenario Outline` with `Examples` when the same steps cover different inputs. Use `But` for an exception and `*` for parallel observations under a single outcome. A Doc String can supply an input document. A Data Table can list the expected results of one command.
+
+Playwright-BDD matches each sentence directly to a [step definition](../acceptance/steps). For example, the [lint scenarios](../acceptance/features/lint-documents.feature) use [lint checks](../acceptance/steps/lint-documents.ts) alongside shared [commands and exit checks](../acceptance/steps/commands.ts). Each scenario has its own [workspace or bridge state](../acceptance/support/bdd.ts). Put the assertion for each outcome in the corresponding step. The [reporter](../acceptance/fixtures/assertion-reporter.ts) checks each `Then` and its following `And`, `But` or `*` steps for Playwright assertions.
 
 The runner builds the CLI and the test-only bridge from the current checkout. The [CLI helpers](../acceptance/support/helpers.ts) use temporary launchers in `packages/cli/bin/cli.js` and `packages/cli/dist/commands.js`. The runner restores those paths when the suite finishes. Run one harness invocation at a time per checkout.
 

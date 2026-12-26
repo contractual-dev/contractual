@@ -30,8 +30,9 @@ Feature: Preview a version change or apply it without a prompt
       Given order-schema matches its 1.0.0 snapshot and breaking.md requests a major release
       When I run "contractual version --json --dry-run"
       Then the command succeeds
-      And the JSON report marks dryRun as true and includes bumps
+      And the JSON preview shows a single major bump for order-schema from 1.0.0 to 2.0.0
       And the recorded version of order-schema is 1.0.0
+      And breaking.md is still pending
 
   Rule: Choosing JSON output still allows version changes
 
@@ -42,15 +43,12 @@ Feature: Preview a version change or apply it without a prompt
       Then the command succeeds
       And the recorded version of order-schema is 1.1.0
 
-    # The historical check allowed an empty list. This request must produce exactly
-    # one minor bump. Only the empty queue in R20-09 should report no bumps.
     @R20-04
     Scenario: Read the details of a reported increase
       Given order-schema matches its 1.0.0 snapshot and feature.md requests a minor release
       When I run "contractual version --json"
       Then the command succeeds
-      And the JSON report includes a list of bumps
-      And if the list has an entry, the first describes a minor increase for order-schema from 1.0.0 to 1.1.0
+      And the JSON report shows a single minor bump for order-schema from 1.0.0 to 1.1.0
 
     @R20-09
     Scenario: An empty queue gives automation an empty report
