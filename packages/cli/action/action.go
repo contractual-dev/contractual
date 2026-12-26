@@ -58,7 +58,7 @@ func Run(args []string, runtime commands.Runtime) int {
 	case "inspect":
 		result, err = inspect(runtime)
 	case "check":
-		result, err = check(runtime)
+		result, err = checkRequest(runtime)
 	case "changeset":
 		result, err = createChangeset(runtime.Input)
 	case "version":
