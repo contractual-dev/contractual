@@ -1,4 +1,4 @@
-@integration
+@acceptance @integration
 Feature: Review exactly which contract files will travel together
   The input is a set of named documents, original bytes and metadata in memory.
 

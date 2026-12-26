@@ -23,7 +23,9 @@ Feature: Review the impact of an OpenAPI change on existing clients
       | format | edit                                  | promise           |
       | 3.0    | changes Order.id from integer to text | numeric order IDs |
 
-    @R11O-02
+    # Historical defect. Pet.tag is returned in responses. Dropping null is safe.
+    # See openapi-compatibility.feature for the required direction of compatibility.
+    @R11O-02 @known-defect
     Examples: A pet without a tag
       | format | edit                            | promise           |
       | 3.1    | stops accepting null in Pet.tag | null as a pet tag |
@@ -72,7 +74,8 @@ Feature: Review the impact of an OpenAPI change on existing clients
     Then the command succeeds
     And the output describes a non-breaking change, a minor release or no breaks
 
-  @R11O-03
+  # Historical defect. A server that returns string IDs can break an integer client.
+  @R11O-03 @known-defect
   Scenario: Pet IDs can now be strings as well as integers
     Given the OpenAPI 3.1 Petstore proposal accepts either an integer or a string for Pet.id
     When I run "contractual breaking"

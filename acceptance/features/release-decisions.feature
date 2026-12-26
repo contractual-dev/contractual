@@ -1,4 +1,4 @@
-@integration
+@acceptance @integration
 Feature: Decide what remains to deliver from the available evidence
   All approvals, package contents, permissions and provider observations are values in memory.
   These checks examine decisions without contacting Git, a registry or GitHub.

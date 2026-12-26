@@ -1,6 +1,7 @@
 @regression @cli
 Feature: Review the next change against the version just recorded
-  A team can repeat the same review cycle as a contract evolves.
+  The legacy version command writes local snapshots. In the approval workflow,
+  review-changesets.feature specifies when a proposal becomes the comparison baseline.
 
   @R07-01
   Scenario: Removing a field leads to a new baseline for future comparisons

@@ -1,4 +1,4 @@
-@cli
+@acceptance @cli
 Feature: Use a contract directly with npm
   These checks use native tools in isolated Acme workspaces.
 

@@ -1,4 +1,4 @@
-@cli @C02 @J1
+@acceptance @cli @C02 @J1
 Feature: Inspect Acme projects offline
 
   Background:
