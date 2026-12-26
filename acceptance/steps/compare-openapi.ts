@@ -11,10 +11,10 @@ const proposals: Record<string, Record<string, string>> = {
   },
   '3.1': {
     'removes /pets/{petId}': 'petstore-31-breaking-endpoint-removed',
-    'stops accepting null in Pet.tag': 'petstore-31-breaking-type-narrowed',
+    'stops returning null in Pet.tag': 'petstore-31-breaking-type-narrowed',
     'requires the new apiKey query parameter': 'petstore-31-breaking-required-param',
     'matches the saved API': 'petstore-31-base',
-    'accepts either an integer or a string for Pet.id': 'petstore-31-nonbreaking-type-widened',
+    'returns an integer or string for Pet.id': 'petstore-31-nonbreaking-type-widened',
     'adds the optional offset query parameter': 'petstore-31-nonbreaking-optional-param',
     'revises summaries and operation text': 'petstore-31-description-changed',
   },
@@ -111,10 +111,12 @@ Then(
 );
 
 Then(
-  'the command succeeds and any Petstore change messages omit both {string} and {string}',
+  'the command succeeds and the Petstore change messages omit both {string} and {string}',
   ({ workspace }, slash: string, tilde: string) => {
     expect(workspace.result.exitCode).toBe(0);
-    for (const { message } of petstoreChanges(workspace.result.stdout)) {
+    const changes = petstoreChanges(workspace.result.stdout);
+    expect(changes.length).toBeGreaterThan(0);
+    for (const { message } of changes) {
       expect(message).not.toContain(slash);
       expect(message).not.toContain(tilde);
     }
@@ -136,5 +138,29 @@ Then(
     expect(changes.length).toBeGreaterThan(0);
     for (const { message } of changes)
       expect(message.toLowerCase()).not.toContain(excluded.toLowerCase());
+  }
+);
+
+Then(
+  'these responses each report a {word} {string} for {string}',
+  (
+    { workspace },
+    severity: string,
+    category: string,
+    field: string,
+    table: { hashes(): Record<string, string>[] }
+  ) => {
+    const { results } = JSON.parse(workspace.result.stdout);
+    const responses = table.hashes();
+    expect(responses).toHaveLength(3);
+    expect(results).toMatchObject([{ contract: petstore.name }]);
+    expect(results[0].changes).toHaveLength(responses.length);
+    for (const { method, route, status } of responses) {
+      const operation = '/paths/' + route.replaceAll('/', '~1') + '/' + method.toLowerCase();
+      const items = route === '/pets' && method === 'GET' ? '/items' : '';
+      const path =
+        `${operation}/responses/${status}/content/schema${items}/properties/${field.split('.')[1]}/type`;
+      expect(results[0].changes).toContainEqual(expect.objectContaining({ path, severity, category }));
+    }
   }
 );
