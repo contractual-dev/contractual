@@ -99,10 +99,15 @@ func decodeValue(dec *json.Decoder, depth int) (any, error) {
 	return token, nil
 }
 
+func schemaRole(role string) bool {
+	return role == "entrypoint" || role == "reference"
+}
+
 // ReviewedDigest matches the provisional acceptance/support/approval.ts
-// encoding on its admitted domain. Hash the individual file bytes unchanged.
+// encoding on its admitted domain. Entrypoint and per-file roles are separate
+// inputs to the digest. Select enforces their relationship before approval.
 func ReviewedDigest(p Payload) (string, error) {
-	if !safeLabel.MatchString(p.Name) || !safePath(p.Entrypoint) || p.Files[p.Entrypoint].Role != "entrypoint" || (p.Type != "openapi" && p.Type != "json-schema") {
+	if !safeLabel.MatchString(p.Name) || !safePath(p.Entrypoint) || !schemaRole(p.Files[p.Entrypoint].Role) || (p.Type != "openapi" && p.Type != "json-schema") {
 		return "", errors.New("missing or invalid contract identity")
 	}
 	if _, err := semver.StrictNewVersion(p.Version); err != nil {
@@ -124,7 +129,7 @@ func ReviewedDigest(p Payload) (string, error) {
 	var files []map[string]any
 	for _, name := range slices.SortedFunc(maps.Keys(p.Files), compareNames) {
 		f := p.Files[name]
-		if !safePath(name) || !validRole(name, f.Role, p.Entrypoint) {
+		if !safePath(name) || !validRole(name, f.Role) {
 			return "", errors.New("invalid reviewed file path or role")
 		}
 		files = append(files, map[string]any{

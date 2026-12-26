@@ -18,7 +18,7 @@ import (
 )
 
 // Source contains original data keyed by contract-relative path. Mappings
-// associates Markdown sources and their destinations inside the package.
+// associate Markdown sources and their destinations inside the package.
 type Source struct {
 	Type, Entrypoint, Manifest string
 	Files, Mappings            map[string]string
@@ -62,7 +62,7 @@ func exclusion(name string) string {
 	return "outside-payload"
 }
 
-func validRole(name, role, root string) bool {
+func validRole(name, role string) bool {
 	if exclusion(name) != "outside-payload" {
 		return false
 	}
@@ -73,7 +73,7 @@ func validRole(name, role, root string) bool {
 		return name == "LICENSE" || name == "LICENSE.md" || name == "LICENSE.txt"
 	case "entrypoint", "reference":
 		ext := strings.ToLower(path.Ext(name))
-		return (role == "entrypoint") == (name == root) && (ext == ".json" || ext == ".yaml" || ext == ".yml")
+		return ext == ".json" || ext == ".yaml" || ext == ".yml"
 	}
 	return false
 }
@@ -134,7 +134,7 @@ func (s *selector) selectFiles() bool {
 		if !safePath(name) || s.out.Excluded[name] != "outside-payload" {
 			continue
 		}
-		if validRole(name, "license", s.Entrypoint) {
+		if validRole(name, "license") {
 			s.out.Files[name] = s.Files[name]
 			delete(s.out.Excluded, name)
 		}
@@ -167,7 +167,7 @@ func (s *selector) selectFiles() bool {
 		if !safePath(dest) {
 			return s.fail("destination-escape", source, dest, nil)
 		}
-		if !validRole(source, "documentation", "") || !validRole(dest, "documentation", "") {
+		if !validRole(source, "documentation") || !validRole(dest, "documentation") {
 			return s.fail("not-markdown", source, dest, nil)
 		}
 		data, found := s.Files[source]
@@ -205,7 +205,7 @@ func (s *selector) visit(name, role, location, raw string, chain []string) bool 
 	}
 	data, ok := s.Files[name]
 	chain = append(chain, name)
-	if !ok || !safePath(name) || !validRole(name, role, s.Entrypoint) || !s.allowed(name) {
+	if !ok || !safePath(name) || !validRole(name, role) || !s.allowed(name) {
 		return s.fail("unavailable-reference", location, raw, chain)
 	}
 	if len(chain) > 128 {
