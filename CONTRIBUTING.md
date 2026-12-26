@@ -19,7 +19,7 @@ go test ./...
 go test -race ./...
 ```
 
-CI runs the Vitest unit tests and Playwright-BDD regressions against the Go CLI and test bridge. Install Node 24 and pnpm 9.15.4 for this test environment.
+CI runs the Vitest unit tests and Playwright regressions against the Go CLI and test bridge. Install Node 24 and pnpm 9.15.4 for this test environment.
 
 ```sh
 pnpm install --frozen-lockfile

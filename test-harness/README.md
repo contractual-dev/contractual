@@ -20,7 +20,7 @@ pnpm test:e2e
 
 The [scenario guide](../acceptance/README.md) explains the tags. Report these two projects separately. For a historical comparison, the baseline is commit `341235a`. A matching pass count cannot establish identical behavior.
 
-Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for both default Playwright projects or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if generation or either test runner fails.
+Use `node test-harness/run.mjs unit` for Vitest, `node test-harness/run.mjs e2e` for both default Playwright projects or `node test-harness/run.mjs all` for both. The runner returns a nonzero exit code if discovery or either test runner fails.
 
 Playwright runs independent scenarios and example rows in parallel with up to four workers. Each scenario runs its steps in order. Use one harness invocation per checkout and set the worker count there, for example `pnpm test:e2e --workers=2` or `pnpm test:e2e --project=review --workers=4`. Use `--workers=1` for a serial run.
 
@@ -36,10 +36,10 @@ CI runs this command after the unit tests and regressions against the same nativ
 
 ## Next-beta acceptance tests
 
-The remaining `@acceptance` [features](../acceptance/features) include planned behavior. Generate all Playwright tests to check for missing step definitions. This checks bindings only.
+The [features](../acceptance/features) describe both current and planned behavior. List the full suite to compare the registered scenarios and example rows with the reviewed features. This checks discovery only. The steps are checked when their tests run.
 
 ```sh
-pnpm exec bddgen --config acceptance/playwright.config.ts
+CONTRACTUAL_CHECK_FEATURES=1 pnpm exec playwright test --config acceptance/playwright.config.ts --list
 ```
 
 Run these commands separately. The new projects exercise behavior still under development and return a nonzero exit when it is missing.
@@ -63,15 +63,15 @@ Two cases need additional inputs. A missing input leaves the affected observatio
 * `CONTRACTUAL_AMBIGUOUS_HISTORY` points to a self-contained Git bundle with a `main` branch. Two distinct first-parent introductions of `.contractual/release.json` must have the same three words and seven-character display prefix. The test checks that the complete approvals are distinct.
 * `CONTRACTUAL_NATIVE_HANDOFF` points to a trusted local receiver for the optional GitHub archive transfer. The proposed test interface runs it without arguments in a fresh clone with `payments-api-2.4.0.tgz` at the root. It must report the release ID, full commit, SHA-256 and acceptance in JSON, and reject missing or changed bytes. The receiver interface remains provisional.
 
-Keep the result of a failed prerequisite separate from a failed product assertion. For example, an unsupported release command gives no evidence about what happens after an interrupted upload. A passing generation check does not establish that any command ran.
+Keep the result of a failed prerequisite separate from a failed product assertion. For example, an unsupported release command gives no evidence about what happens after an interrupted upload. A passing discovery check does not establish that any command ran.
 
 ## Writing tests
 
 Vitest discovers unit tests under `packages/` using the [project configuration](../vitest.config.ts). The [native import mapping](config.ts) resolves runtime imports to [test adapters](adapters) that call the Go test bridge.
 
-Group decisions under `Rule`. Use a short `Background` for shared setup, a `Scenario` or `Example` for one decision, and a `Scenario Outline` with `Examples` when the same steps cover different inputs. Use `But` for an exception and `*` for parallel observations under a single outcome. A Doc String can supply an input document. A Data Table can list the expected results of one command.
+Pair each non-integration feature with a Playwright spec of the same base name, such as [the status feature](../acceptance/features/workspace-version-status.feature) and [its spec](../acceptance/regression/workspace-version-status.spec.ts). Write one native `test()` per scenario or example, with the step callbacks inside the test. Use `Rule` for nested groups and `Background` for per-test setup. Shared behavior belongs in ordinary functions and fixtures.
 
-Playwright-BDD matches each sentence directly to a [step definition](../acceptance/steps). For example, the [lint scenarios](../acceptance/features/lint-documents.feature) use [lint checks](../acceptance/steps/lint-documents.ts) alongside shared [commands and exit checks](../acceptance/steps/commands.ts). Each scenario has its own [workspace or bridge state](../acceptance/support/bdd.ts). Put the assertion for each outcome in the corresponding step. The [reporter](../acceptance/fixtures/assertion-reporter.ts) checks each `Then` and its following `And`, `But` or `*` steps for Playwright assertions.
+The [mapper](../acceptance/mapper/README.md) reads the feature, supplies tags and example values, and checks each step's keyword, text and order. Keep assertions inside the corresponding outcome callback. The [reporter](../acceptance/fixtures/assertion-reporter.ts) checks each `Then` and its following `And`, `But` or `*` steps for Playwright assertions.
 
 The runner builds the CLI and the test-only bridge from the current checkout. The [CLI helpers](../acceptance/support/helpers.ts) use temporary launchers in `packages/cli/bin/cli.js` and `packages/cli/dist/commands.js`. The runner restores those paths when the suite finishes. Run one harness invocation at a time per checkout.
 
