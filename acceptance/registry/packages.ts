@@ -197,8 +197,16 @@ export async function seed(
   const root = source(cwd, name, version);
   if (fault === 'a missing transitive reference') rmSync(join(root, 'common/Currency.yaml'));
   // Provisional resource-limit vector until the public limit is settled.
-  if (fault === 'contents exceeding the approved size limit')
-    put(root, 'guide.md', 'a'.repeat(64 * 1024 * 1024 + 1));
+  if (fault === 'contents exceeding the approved size limit') {
+    // Exercise the consumer's byte limit. A single repeated character hits
+    // npm's compression ratio limit while seeding, before any inspection.
+    const section = Array.from(
+      { length: 512 },
+      (_, index) => '## Field ' + index + '\n\nThis optional field identifies a payment.\n\n'
+    ).join('');
+    const size = 64 * 1024 * 1024 + 1;
+    put(root, 'guide.md', section.repeat(Math.ceil(size / section.length)).slice(0, size));
+  }
   const reviewed = member(cwd, name, reg.url);
   const origin = approval ?? {
     producer: 'acme/contracts',
