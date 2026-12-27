@@ -9,7 +9,7 @@ Set `npm_config_registry` to an HTTPS registry or configure `registry` or a scop
 //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
 ```
 
-The reader accepts a literal token or the `NODE_AUTH_TOKEN` and `NPM_TOKEN` placeholders for the exact registry host and path. An absolute `npm_config_userconfig` overrides the user npmrc path. A repository npmrc is ignored. Redirects and tarballs outside the configured registry are refused. Only IP loopback test registries may use HTTP. Live provider compatibility needs separate qualification.
+The reader accepts a literal token or the `NODE_AUTH_TOKEN` and `NPM_TOKEN` placeholders for the exact registry host and path. An absolute `npm_config_userconfig` overrides the user npmrc path. A repository npmrc is ignored. The archive must belong to the configured registry. Only IP loopback test registries may use HTTP. GitHub Packages may return one signed HTTPS redirect from its exact package download route to `pkg-npm.githubusercontent.com`. Contractual requests that URL without registry credentials and rejects further redirects. It verifies the archive against the registry SHA-512 before reading the packaged manifest. If GitHub omits the custom marker in registry metadata, the reader uses the packaged marker after checking both package identities. A conflicting marker fails verification.
 
 ```sh
 contractual registry inspect '@acme/payments-api@2.4.0' --format json

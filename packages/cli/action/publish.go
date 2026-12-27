@@ -25,6 +25,7 @@ import (
 // merged PR ownership and source associations against GitHub. Only immutable
 // revisions and an explicit first-package grant cross the process boundary.
 type publishRequest struct {
+	ReadOnly        bool   `json:"readOnly,omitempty"`
 	ProtocolVersion int    `json:"protocolVersion"`
 	Repository      string `json:"repository"`
 	Branch          string `json:"branch"`
@@ -72,7 +73,7 @@ func publish(runtime commands.Runtime) int {
 	raw, err := io.ReadAll(io.LimitReader(runtime.Input, limit+1))
 	var req publishRequest
 	if err != nil || len(raw) > limit || decodeRequest(bytes.NewReader(raw), &req) != nil ||
-		req.ProtocolVersion != 1 || req.Repository == "" || req.Branch == "" ||
+		req.ProtocolVersion != 1 || (req.ReadOnly && req.Initial != "") || req.Repository == "" || req.Branch == "" ||
 		!fullSHA.MatchString(req.BaseSHA) || !fullSHA.MatchString(req.ApprovalSHA) || !fullSHA.MatchString(req.ProposalSHA) {
 		return fail("invalid-publication-request")
 	}
@@ -199,7 +200,7 @@ func (repo gitRepo) approvedPackages(ctx context.Context, req publishRequest) ([
 			return nil, errPackage
 		}
 		m := publication.Member{Producer: req.Repository, Contract: c.Name, Package: c.PackageName, Version: c.Version, Registry: "https://npm.pkg.github.com/", Digest: member.Digest}
-		d := publication.Delivery{Approved: m, Proposed: m, Commit: req.ApprovalSHA, ReleaseID: id, TagDisabled: true, WriteGranted: true}
+		d := publication.Delivery{Approved: m, Proposed: m, Commit: req.ApprovalSHA, ReleaseID: id, TagDisabled: true, WriteGranted: !req.ReadOnly}
 		d.Proposed.Digest = digest
 		if !d.Validate() {
 			return nil, errApproval

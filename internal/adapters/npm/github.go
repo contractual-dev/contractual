@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -145,17 +144,6 @@ type npmVersion struct {
 	Dist          struct{ Tarball, Integrity string }
 }
 
-// Only GitHub's exact scoped download route may receive the workflow token.
-// Parse before comparing so %40 and %2F are handled without a second decode.
-func allowedDownload(m publication.Member, v npmVersion) bool {
-	u, err := url.Parse(v.Dist.Tarball)
-	if err != nil || u.Scheme != "https" || u.Host != "npm.pkg.github.com" || u.User != nil || u.ForceQuery || u.RawQuery != "" || strings.Contains(v.Dist.Tarball, "#") {
-		return false
-	}
-	key, ok := strings.CutPrefix(u.Path, "/download/"+m.Package+"/"+m.Version+"/")
-	return ok && archiveID.MatchString(key)
-}
-
 func (c *githubPackages) download(ctx context.Context, m publication.Member, manifest json.RawMessage) Download {
 	r := Download{Registry: m.Registry, Package: m.Package, Version: m.Version}
 	var v npmVersion
@@ -165,11 +153,11 @@ func (c *githubPackages) download(ctx context.Context, m publication.Member, man
 	if c.members[m] {
 		c.record(m, func(e *GitHubEvidence) { e.IntegrityAvailable = v.Dist.Integrity != "" })
 	}
-	if !strings.HasPrefix(v.Dist.Integrity, "sha512-") || !allowedDownload(m, v) {
+	if !strings.HasPrefix(v.Dist.Integrity, "sha512-") {
 		return r
 	}
 	r.Integrity = v.Dist.Integrity
-	r.Status, r.Archive = c.do(ctx, http.MethodGet, v.Dist.Tarball, nil, MaxArchiveBytes, false)
+	r.Status, r.Archive = GitHubArchive(ctx, c.client.Transport, c.token, m.Package, m.Version, v.Dist.Tarball)
 	if c.members[m] {
 		c.record(m, func(e *GitHubEvidence) { e.ArchiveStatus = r.Status })
 	}
@@ -197,7 +185,7 @@ func (c *githubPackages) existing(ctx context.Context, m publication.Member, ver
 	if err != nil {
 		return false
 	}
-	p := registry.Inspect(registry.Package{Name: m.Package, Version: previous, Manifest: string(versions[previous]), Files: files})
+	p := registry.Inspect(registry.Package{Name: m.Package, Version: previous, Manifest: GitHubManifest(versions[previous], files), Files: files})
 	return p.Status == "verified" && p.Source.Repository == m.Producer && p.Contract == m.Contract
 }
 

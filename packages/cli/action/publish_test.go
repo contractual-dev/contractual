@@ -77,7 +77,7 @@ func TestApprovedGitHubPackage(t *testing.T) {
 	git("switch", "-q", "main")
 	git("merge", "--no-ff", "-qm", "Version Contracts", proposal)
 	approved := git("rev-parse", "HEAD")
-	req := publishRequest{1, "acme/demo", "main", base, proposal, approved, "@acme/payments@2.4.1"}
+	req := publishRequest{ProtocolVersion: 1, Repository: "acme/demo", Branch: "main", BaseSHA: base, ProposalSHA: proposal, ApprovalSHA: approved, Initial: "@acme/payments@2.4.1"}
 	// Dirty files are never part of the delivery.
 	put(t, root, c+"package.json", "broken")
 	put(t, root, c+"openapi.yaml", "SENTINEL")
@@ -110,6 +110,24 @@ func TestApprovedGitHubPackage(t *testing.T) {
 			t.Fatalf("accepted wrong identity: %+v", invalid)
 		}
 	}
+	t.Run("read-only verification never attempts delivery even with a confirmed absence", func(t *testing.T) {
+		probe := req
+		probe.ReadOnly = true
+		input, _ := json.Marshal(probe)
+		if code, _, stderr := run(t, root, "publish", string(input)); code != 1 || strings.TrimSpace(stderr) != "invalid-publication-request" {
+			t.Fatalf("accepted initial grant for a read-only request: %v %s", code, stderr)
+		}
+		probe.Initial = ""
+		packages, err := repo.approvedPackages(t.Context(), probe)
+		if err != nil || len(packages) != 1 || packages[0].Delivery.WriteGranted {
+			t.Fatalf("invalid permission: %v", err)
+		}
+		reg := new(memoryRegistry)
+		report, err := publishGroup(t.Context(), reg, packages)
+		if err == nil || len(report.Receipts) != 1 || report.Receipts[0].Status != "pending" || reg.writes != 0 || reg.reads != 1 {
+			t.Fatalf("unexpected delivery: %+v %v", report, err)
+		}
+	})
 	t.Run("retry reads verified bytes without another upload", func(t *testing.T) {
 		if _, err := exec.LookPath("npm"); err != nil {
 			t.Skip("npm is unavailable")
@@ -117,7 +135,11 @@ func TestApprovedGitHubPackage(t *testing.T) {
 		reg := new(memoryRegistry)
 		for _, first := range []bool{true, false} {
 			// Reconstruct the approval every time.
-			packages, err := repo.approvedPackages(t.Context(), req)
+			request := req
+			if !first {
+				request.ReadOnly, request.Initial = true, ""
+			}
+			packages, err := repo.approvedPackages(t.Context(), request)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -179,13 +179,29 @@ func (c *Client) Fetch(ctx context.Context, request registry.Request) (registry.
 			return empty, errors.New("registry artifact differs from package-lock.json")
 		}
 	}
-	tgz, err := c.get(ctx, item.Dist.Tarball, npm.MaxArchiveBytes)
-	if err != nil {
-		return empty, err
+	var tgz []byte
+	if c.base.Hostname() == "npm.pkg.github.com" {
+		if c.Endpoint() != "https://npm.pkg.github.com/" {
+			return empty, errors.New("invalid GitHub Packages registry")
+		}
+		var status int
+		status, tgz = npm.GitHubArchive(ctx, nil, c.token, request.Name, version, item.Dist.Tarball)
+		if status != http.StatusOK {
+			return empty, fmt.Errorf("GitHub archive read failed (HTTP %d)", status)
+		}
+	} else {
+		tgz, err = c.get(ctx, item.Dist.Tarball, npm.MaxArchiveBytes)
+		if err != nil {
+			return empty, err
+		}
 	}
 	files, err := npm.Decode(tgz, item.Dist.Integrity)
 	if err != nil {
 		return empty, err
 	}
-	return registry.Package{Name: request.Name, Version: version, Manifest: string(manifest), Files: files}, nil
+	registered := string(manifest)
+	if c.Endpoint() == "https://npm.pkg.github.com/" {
+		registered = npm.GitHubManifest(manifest, files)
+	}
+	return registry.Package{Name: request.Name, Version: version, Manifest: registered, Files: files}, nil
 }
