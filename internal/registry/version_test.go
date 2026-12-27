@@ -26,6 +26,30 @@ func TestInspectionSelectors(t *testing.T) {
 	}
 }
 
+func TestNpmZeroRanges(t *testing.T) {
+	// npm limits ~0.0.0 to patches below 0.1.0, even for an explicit beta.
+	for _, tc := range []struct {
+		selector  string
+		available []string
+		want      string
+	}{
+		{"~0.0.0", []string{"0.0.5", "0.1.0", "3.0.0"}, "0.0.5"},
+		{"~0.0.0-beta.1", []string{"0.0.0-beta.2", "0.1.0"}, "0.0.0-beta.2"},
+		{"~0.0.0 >=0.1.0-beta.1", []string{"0.1.0-beta.1"}, ""},
+		{"~0.0.0 || ^2.0.0", []string{"0.0.5", "2.4.0", "3.0.0"}, "2.4.0"},
+		{"* >=0.0.0-beta.1", []string{"0.0.0-beta.2"}, "0.0.0-beta.2"},
+		{"*", []string{"0.0.0-beta.2"}, ""},
+		{">=0.0.0 >=0.0.0-beta.1", []string{"0.0.0-beta.2"}, "0.0.0-beta.2"},
+		{"^0.0.0 >=0.0.0-beta.1", []string{"0.0.0-beta.2", "0.0.1"}, "0.0.0-beta.2"},
+		{"~0.0.0 >=0.0.0-beta.1", []string{"0.0.0-beta.2"}, "0.0.0-beta.2"},
+	} {
+		got, err := SelectVersion(tc.selector, tc.available)
+		if got != tc.want || (err == nil) != (tc.want != "") {
+			t.Errorf("%q selected %q, %v (want %q)", tc.selector, got, err, tc.want)
+		}
+	}
+}
+
 func TestReadNativeLock(t *testing.T) {
 	const name = "@acme/payments-api"
 	const root = `{"dependencies":{"@acme/payments-api":"^2.4.0"}}`
@@ -35,6 +59,9 @@ func TestReadNativeLock(t *testing.T) {
 		if err != nil || pin.Name != name || pin.Selector != "2.4.0" || pin.Integrity != "sha512-test" || pin.Resolved != "https://registry.example/file.tgz" {
 			t.Fatalf("wrong pin %+v, %v", pin, err)
 		}
+	}
+	if _, err := Locked(name, []byte(strings.ReplaceAll(root, "^2.4.0", "~0.0.0")), []byte(strings.ReplaceAll(lock, "^2.4.0", "~0.0.0"))); err == nil {
+		t.Error("accepted a locked 2.4.0 package outside the declared ~0.0.0 range")
 	}
 	for _, tc := range []struct{ old, next string }{
 		{"^2.4.0", "^2.3.0"}, {"3,", "1,"}, {"integrity", "missing"},

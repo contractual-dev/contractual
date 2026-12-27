@@ -56,10 +56,14 @@ func SelectVersion(selector string, available []string) (string, error) {
 			return "", errors.New("empty version range")
 		}
 		prerelease := map[string]bool{}
-		for _, term := range terms {
-			if term == "*" {
+		comparators := make([]string, 0, len(terms))
+		for _, raw := range terms {
+			// npm treats * as a no-op within an AND group, even when another
+			// comparator explicitly permits a prerelease below 0.0.0.
+			if raw == "*" {
 				continue
 			}
+			term := raw
 			for _, op := range []string{">=", "<=", ">", "<", "=", "^", "~"} {
 				if rest, found := strings.CutPrefix(term, op); found {
 					term = rest
@@ -73,8 +77,29 @@ func SelectVersion(selector string, available []string) (string, error) {
 			if v.Prerelease() != "" {
 				prerelease[versionCore(v)] = true
 			}
+			if v.Major() == 0 && v.Minor() == 0 && v.Patch() == 0 {
+				// npm drops a >=0.0.0 lower bound. Masterminds also drops
+				// the upper bound of ~0.0.0, which would allow any major.
+				switch {
+				case strings.HasPrefix(raw, "~"):
+					if v.Prerelease() != "" {
+						comparators = append(comparators, ">="+term)
+					}
+					comparators = append(comparators, "<0.1.0-0")
+					continue
+				case v.Prerelease() == "" && strings.HasPrefix(raw, "^"):
+					comparators = append(comparators, "<0.0.1-0")
+					continue
+				case v.Prerelease() == "" && strings.HasPrefix(raw, ">="):
+					continue
+				}
+			}
+			comparators = append(comparators, raw)
 		}
-		constraint, err := semver.NewConstraint(group)
+		if len(comparators) == 0 {
+			comparators = append(comparators, "*")
+		}
+		constraint, err := semver.NewConstraint(strings.Join(comparators, " "))
 		if err != nil {
 			return "", errors.New("invalid version range")
 		}

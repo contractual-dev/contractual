@@ -56,7 +56,7 @@ func TestGitHubSignedArchive(t *testing.T) {
 	tarball := base.String() + "download/" + name + "/" + version + "/" + strings.Repeat("a", 40)
 	prev := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = prev })
-	for _, mode := range []string{"valid", "tampered", "error", "metadata-redirect", "wrong-package"} {
+	for _, mode := range []string{"valid", "tampered", "error", "metadata-redirect", "wrong-package", "denied-archive", "denied-object"} {
 		calls := 0
 		http.DefaultTransport = githubWire(func(r *http.Request) (*http.Response, error) {
 			calls++
@@ -80,12 +80,18 @@ func TestGitHubSignedArchive(t *testing.T) {
 				if r.Header.Get("Authorization") != "Bearer credential" {
 					t.Fatal("missing registry token")
 				}
+				if mode == "denied-archive" {
+					return reply(http.StatusUnauthorized, []byte("secret")), nil
+				}
 				redirect := reply(302, nil)
 				redirect.Header.Set("Location", signed)
 				return redirect, nil
 			case signed:
 				if len(r.Header) != 0 {
 					t.Fatal("inherited registry headers")
+				}
+				if mode == "denied-object" {
+					return reply(http.StatusForbidden, []byte("secret")), nil
 				}
 				if mode == "error" {
 					return nil, errors.New("secret")
@@ -100,6 +106,9 @@ func TestGitHubSignedArchive(t *testing.T) {
 			}
 		})
 		got, err := c.Fetch(t.Context(), registry.Request{Name: name, Selector: version})
+		if strings.HasPrefix(mode, "denied-") && !errors.Is(err, ErrDenied) {
+			t.Errorf("%s: expected a permission failure, got %v", mode, err)
+		}
 		if mode == "valid" {
 			if err != nil || calls != 3 || got.Files["schema.json"] != "{}" || got.Manifest != manifest {
 				t.Fatalf("read failed: %v", err)

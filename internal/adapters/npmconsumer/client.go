@@ -208,6 +208,9 @@ func (c *Client) fetchVersion(ctx context.Context, request registry.Request, ver
 		}
 		var status int
 		status, tgz = npm.GitHubArchive(ctx, nil, c.token, request.Name, version, item.Dist.Tarball)
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			return empty, nil, ErrDenied
+		}
 		if status != http.StatusOK {
 			return empty, nil, fmt.Errorf("GitHub archive read failed (HTTP %d)", status)
 		}
