@@ -35,6 +35,45 @@ function snapshot(root: string) {
 
 type Result = { status: number; stdout: string; stderr: string };
 
+// Ask the kernel to stop only for the calls under observation. Single-stepping
+// every syscall of a Go process and its Git children can exhaust the timeout
+// on smaller runners. Keep following descendants and rejecting unknown lines.
+const monitorArgs = [
+  '-f',
+  '--seccomp-bpf',
+  '-qq',
+  '-e',
+  'signal=none',
+  '-e',
+  'trace=%network,execve',
+  '-e',
+  'inject=%network:error=ENETUNREACH',
+];
+let testedTracer: string | undefined;
+
+function verifyMonitor(tracer: string) {
+  if (testedTracer === tracer) return;
+  // Positive control once per worker, outside the project. Request a loopback
+  // socket without sending a packet. A working monitor denies its creation.
+  const probe = spawnSync(
+    tracer,
+    [
+      ...monitorArgs,
+      '--',
+      process.execPath,
+      '-e',
+      `const s = require('node:dgram').createSocket('udp4');
+       s.on('error', err => process.exit(err.code === 'ENETUNREACH' ? 0 : 2));
+       s.bind(0, '127.0.0.1', () => process.exit(3));`,
+    ],
+    { encoding: 'utf8', timeout: 15_000, env: { LC_ALL: 'C' } }
+  );
+  if (probe.error) throw probe.error;
+  if (probe.status !== 0 || !/socket\(AF_INET,.*ENETUNREACH.*INJECTED/.test(probe.stderr))
+    throw new Error('Network monitor failed its socket denial control: ' + probe.stderr);
+  testedTracer = tracer;
+}
+
 export class Project {
   readonly dir: string;
   protected readonly env: NodeJS.ProcessEnv;
@@ -88,6 +127,7 @@ export class Project {
   monitor() {
     if (process.platform !== 'linux') throw new Error('Workspace checks require Linux with strace');
     this.tracer = execFileSync('which', ['strace'], { encoding: 'utf8' }).trim();
+    verifyMonitor(this.tracer);
   }
 
   git(...args: string[]) {
@@ -119,22 +159,8 @@ export class Project {
       (this.checkoutLabel ?? 'status') + '-' + (this.checks.length + 1)
     );
     // Deny every network syscall even if the CLI swallows the error. Follow descendants.
-    const traced = [
-      '-f',
-      '-qq',
-      '-o',
-      output + '.trace',
-      '-e',
-      'signal=none',
-      '-e',
-      'trace=%network,execve',
-      '-e',
-      'inject=%network:error=ENETUNREACH',
-      '--',
-      cli,
-      ...args,
-    ];
-    const options = { cwd: this.dir, env: this.env, timeout: 5000 };
+    const traced = [...monitorArgs, '-o', output + '.trace', '--', cli, ...args];
+    const options = { cwd: this.dir, env: this.env, timeout: 15_000 };
     const finish = (result: Result) => {
       this.result = result;
       writeFileSync(output + '.json', JSON.stringify(result));
