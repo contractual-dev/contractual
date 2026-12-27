@@ -89,7 +89,7 @@ var commands = map[string]commandSpec{
 	)},
 	"contract context": {flags: []flagSpec{
 		{name: "commit", argument: "sha"}, {name: "digest", argument: "sha256"},
-		{name: "file", argument: "path"}, jsonFlag,
+		{name: "file", argument: "path"}, formatFlag, jsonFlag,
 	}},
 	"contract list": {flags: []flagSpec{jsonFlag}},
 	"lint":          {flags: []flagSpec{contractFlag, formatFlag, {name: "fail-on-warn"}}},

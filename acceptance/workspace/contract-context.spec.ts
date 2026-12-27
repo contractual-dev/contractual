@@ -4,7 +4,7 @@ import { Feature } from '../mapper/mapper.js';
 import { member } from '../support/approval.js';
 import { test as base, expect, type Project } from '../support/project.js';
 
-const command = ['contract', 'context', 'payments', '--json'];
+const command = ['contract', 'context', 'payments', '--format', 'json'];
 const dir = '.contractual/contracts/payments';
 const file = 'components/Money.yaml';
 const money = '# Original source\ntype: integer\n';
@@ -62,6 +62,7 @@ Feature(base, 'acceptance/features/contract-context.feature', (suite) => {
           expect(first.status, first.stderr).toBe(0);
           expect(JSON.parse(first.stdout)).toMatchObject({
             command: 'contract context',
+            success: true,
             reportVersion: '1',
             commit: project.git('rev-parse', 'HEAD'),
             digest: expected.digest,
@@ -118,7 +119,13 @@ Feature(base, 'acceptance/features/contract-context.feature', (suite) => {
         );
         await Then('the command fails without returning contract content', () => {
           expect(result.status).toBe(1);
-          expect(result.stdout).toBe('');
+          expect(JSON.parse(result.stdout)).toEqual({
+            command: 'contract context',
+            reportVersion: '1',
+            success: false,
+            error: expect.any(String),
+          });
+          expect(result.stdout).not.toMatch(/Original source|private-sentinel/);
           expect(result.stderr).toMatch(/digest mismatch|selected UTF-8|full Git commit/);
           expect(result.stderr).not.toMatch(/Original source|private-sentinel/);
         });

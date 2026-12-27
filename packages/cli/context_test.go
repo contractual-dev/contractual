@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,10 +52,20 @@ func TestContractContext(t *testing.T) {
 		code := cli.Run(append([]string{"contract", "context"}, args...), commands.Runtime{Cwd: dir, Output: presentation.Output{Out: &out, Err: &diag}}, "test")
 		if code != want ||
 			(code == 0 && diag.Len() != 0) ||
-			(code != 0 && (out.Len() != 0 ||
-				diag.Len() == 0)) ||
+			(code != 0 && diag.Len() == 0) ||
 			strings.Contains(out.String()+diag.String(), "SENTINEL") {
 			t.Fatalf("context %v: exit %d, stdout %q, stderr %q", args, code, out.String(), diag.String())
+		}
+		if slices.Contains(args, "--json") || slices.Contains(args, "--format=json") {
+			var result map[string]any
+			if json.Unmarshal(out.Bytes(), &result) != nil || result["success"] != (code == 0) || result["reportVersion"] != "1" || result["command"] != "contract context" {
+				t.Fatalf("unexpected envelope %s", out.String())
+			}
+			if code != 0 && (len(result) != 4 || result["error"] == nil) {
+				t.Fatal("partial or missing context diagnostic")
+			}
+		} else if code != 0 && out.Len() != 0 {
+			t.Fatal("unexpected output on failure")
 		}
 		return out.String()
 	}
@@ -91,6 +102,9 @@ func TestContractContext(t *testing.T) {
 		return out
 	}
 	out := read("payments")
+	if run(0, "payments", "--format=json") != out {
+		t.Fatal("different JSON reports")
+	}
 	if report.Commit != sha ||
 		report.Contract.Version != "3.0.0" ||
 		report.Contract.Type != "openapi" ||
@@ -130,7 +144,7 @@ func TestContractContext(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"missing"}, {"events", "extra"}, {"events", "--commit", "HEAD"}, {"events", "--commit", sha[:9]},
 		{"events", "--commit", git("rev-parse", "HEAD^{tree}")}, {"events", "--commit", strings.Repeat("0", 40)},
-		{"events", "--commit="}, {"events", "--file="}, {"events", "--digest="}, {"events", "--file", "schema.json"},
+		{"events", "--format", "invalid"}, {"events", "--commit="}, {"events", "--file="}, {"events", "--digest="}, {"events", "--file", "schema.json"},
 		{"events", "--file", "../payments/openapi.yaml", "--json"}, {"events", "--file", ".npmrc", "--json"},
 		{"events", "--file", "extra.json", "--json"}, {"events", "--file", "version.json", "--json"},
 	} {

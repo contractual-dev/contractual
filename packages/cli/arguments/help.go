@@ -108,8 +108,9 @@ The default is HEAD. Local edits and installed packages are ignored.
 Options:
   --commit <sha>     Full local Git commit ID
   --digest <sha256>  Fail unless the selected payload has this digest
-  --file <path>      Include one selected UTF-8 file (requires --json)
-  --json             Output a versioned report
+  --file <path>      Include one selected UTF-8 file (JSON output only)
+  --format <format>  Output format: text or json (default: text)
+  --json             Alias for --format json
   -h, --help         display help for command
 `,
 	"contract list": `Usage: contractual contract list [options] [name]
