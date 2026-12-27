@@ -17,8 +17,8 @@ import {
   type Checkout,
 } from './acme.js';
 import { Feature } from '../mapper/mapper.js';
-import { lstatSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { lstatSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import { Registry, writes } from '../registry/verdaccio.js';
 
 const command = (action: string, ...args: string[]) => [
@@ -59,6 +59,17 @@ function draft(acme: Checkout) {
   acme.git('tag', draft.id, draft.sha);
   acme.git('switch', '-q', 'main');
   return draft.id;
+}
+
+// Use the test-only bridge for Git's display-ID inputs. The shipping CLI
+// still parses the real Git log, reads every record and makes the decision.
+function fixtureGit(checkout: Checkout, ...introductions: string[]) {
+  const bridge = process.env.CONTRACTUAL_NATIVE_TEST_BRIDGE;
+  if (!bridge || !isAbsolute(bridge)) throw new Error('Expected the native test bridge');
+  const bin = join(checkout.dir, '..', 'bin');
+  renameSync(join(bin, 'git'), join(bin, 'git.native'));
+  writeFileSync(join(bin, 'introductions'), introductions.join('\n'), { flag: 'wx' });
+  symlinkSync(bridge, join(bin, 'git'));
 }
 
 const notifications = 'notifications-api';
@@ -293,7 +304,8 @@ Feature(base, 'acceptance/features/release-history.feature', ({ test, Scenario, 
   );
 
   for (const example of Examples('A plausible name cannot authorize a different approval')) {
-    test(...example, async ({ Given, When, Then, And, row, acme }) => {
+    test(...example, async ({ Given, When, Then, And, row, acme, clone }) => {
+      let expectedRuns = 2;
       await Given(`the supplied release identity ${row.problem}`, () => {
         switch (row.problem) {
           case 'identifies only a tagged draft outside the authorized branch':
@@ -312,15 +324,49 @@ Feature(base, 'acceptance/features/release-history.feature', ({ test, Scenario, 
 
             break;
           case 'matches two approvals with the same short prefix and three words': {
+            const bundle = process.env.CONTRACTUAL_AMBIGUOUS_HISTORY;
+            if (bundle === undefined) {
+              acme.config();
+              acme.pair(true);
+              acme.commit('Set up');
+              const first = acme.approve([payments]);
+              const single = clone('single');
+              fixtureGit(single, first.sha);
+              const selector = 'a83f912-' + words;
+              const inspected = JSON.parse(success(single.run(command('inspect', selector))));
+              expect(inspected).toMatchObject({
+                releaseId: selector,
+                approvalSha: 'a83f912' + '1'.repeat(33),
+                contracts: [expect.objectContaining({ name: payments })],
+              });
+              single.expectOffline(1);
+              single.expectUnchanged();
+
+              const second = acme.approve([orders]);
+              fixtureGit(acme, first.sha, second.sha);
+              const { releases } = JSON.parse(success(acme.run(list)));
+              expectedRuns++;
+              expect(releases).toMatchObject([
+                {
+                  releaseId: selector,
+                  approvalSha: 'a83f912' + '2'.repeat(33),
+                  contracts: [expect.objectContaining({ name: orders })],
+                },
+                {
+                  releaseId: selector,
+                  approvalSha: inspected.approvalSha,
+                  contracts: [expect.objectContaining({ name: payments })],
+                },
+              ]);
+              acme.selector = selector;
+              acme.r2 = identity(releases[0].approvalSha, words);
+              acme.remember();
+              break;
+            }
             // Only an absolute path to a reviewed, self-contained Acme test bundle.
             // Its main branch must introduce two distinct .contractual/release.json
             // records with equal review words and equal seven-character display prefixes.
             // The disposable clone has no hooks, real credentials or network transports.
-            const bundle = process.env.CONTRACTUAL_AMBIGUOUS_HISTORY;
-            if (!bundle)
-              throw new Error(
-                'Missing Git fixture CONTRACTUAL_AMBIGUOUS_HISTORY with two matching display IDs'
-              );
             if (!isAbsolute(bundle) || !lstatSync(bundle).isFile())
               throw new Error('Expected a local Git bundle file');
             acme.git('bundle', 'verify', bundle);
@@ -369,8 +415,14 @@ Feature(base, 'acceptance/features/release-history.feature', ({ test, Scenario, 
           for (const run of acme.runs) {
             expect(run.status).not.toBe(0);
             expect(run.stderr).toContain(acme.selector);
-            if (acme.selector === acme.r2?.id)
+            if (acme.selector === acme.r2?.id) {
               expect(run.stderr).toMatch(/ambiguous|not unique|multiple/i);
+              const result = JSON.parse(run.stdout);
+              expect(result.success).toBe(false);
+              expect(result.error).toMatch(/ambiguous|not unique|multiple/i);
+              expect(result.approvalSha).toBeUndefined();
+              expect(result.releases).toBeUndefined();
+            }
             expect(run.stderr).toMatch(
               /ambiguous|unapproved|unknown release|not (?:found|approved|unique)|mismatch|no .*approval/i
             );
@@ -380,7 +432,11 @@ Feature(base, 'acceptance/features/release-history.feature', ({ test, Scenario, 
       await And('no tag, package or channel changes', () =>
         expect(acme.state()).toEqual(acme.before)
       );
-      await And('there is no upload attempt', () => acme.expectOffline(2));
+      await And('there is no upload attempt', () => {
+        acme.expectOffline(expectedRuns);
+        acme.expectNoPackageTools();
+        acme.expectUnchanged();
+      });
     });
   }
 

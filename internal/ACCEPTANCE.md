@@ -27,5 +27,6 @@ The direct test calls and assertions describe the decisions under review.
 The package sources define the current internal Go types. See
 [the native harness](../test-harness/README.md) for Linux CLI, Git, network
 and disposable registry checks. The synthetic ambiguity case checks the
-resolver directly. A matching Git history fixture is a separate prerequisite
-for the full inspect and publish scenario.
+resolver directly. The CLI scenario independently runs inspect and publish
+against real approval records with synthetic IDs at the Git adapter boundary.
+A reviewed Git bundle can optionally supply the history instead.

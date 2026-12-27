@@ -146,6 +146,13 @@ func traceOperation(method string) error {
 }
 
 func main() {
+	if filepath.Base(os.Args[0]) == "git" {
+		if err := historyFixture(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := handle(os.Stdin, os.Stdout, nativeOperations(), traceOperation); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

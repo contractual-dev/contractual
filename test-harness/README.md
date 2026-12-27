@@ -58,9 +58,16 @@ The lost-response recovery scenario starts with a changeset plan and applies it 
 
 Under `--project=registry`, the J4 two-package publication, archive inspection and optional handoff share one worker so they can reuse the same isolated publication and installation. H1 uses the native release verifier in a fresh clone by default. Other registry scenarios run in parallel. Any checkpoint can start the journey. If the worker loses the original evidence, report the dependent check as blocked instead of publishing again.
 
+The C19 ambiguity example creates two real approvals with the same three words.
+In its isolated checkout the test bridge supplies two fixed synthetic commit IDs
+at the Git adapter boundary. The shipping CLI must inspect one approval successfully,
+list the two distinct records, then reject the ambiguous selector for both inspection
+and publication without making a network request. No production switch enables
+this fixture.
+
 The following environment variables configure additional fixtures.
 
-* `CONTRACTUAL_AMBIGUOUS_HISTORY` points to a self-contained Git bundle with a `main` branch. Two distinct first-parent introductions of `.contractual/release.json` must have the same three words and seven-character display prefix. The test checks that the complete approvals are distinct.
+* `CONTRACTUAL_AMBIGUOUS_HISTORY` optionally replaces the synthetic IDs with a self-contained Git bundle with a `main` branch. Two distinct first-parent introductions of `.contractual/release.json` must have the same three words and seven-character display prefix. The test checks that the complete approvals are distinct.
 * `CONTRACTUAL_NATIVE_HANDOFF` can override the default `contractual release verify <archive> --format json` with a trusted local receiver for archive transfer. The proposed test interface runs it without arguments in a fresh clone with `payments-api-2.4.0.tgz` at the root. It must report the release ID, full commit, SHA-256 and acceptance in JSON, and reject missing or changed bytes. The receiver interface remains provisional.
 
 Keep the result of a failed prerequisite separate from a failed product assertion. For example, an unsupported release command gives no evidence about what happens after an interrupted upload. A passing discovery check does not establish that any command ran.
