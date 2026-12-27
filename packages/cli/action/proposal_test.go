@@ -90,6 +90,12 @@ func TestProposalFromTrustedHistory(t *testing.T) {
 			t.Fatalf("missing %q in %s", expected, first)
 		}
 	}
+	// Independently computed from the exact fixture bytes, sorted inventory
+	// and empty metadata. Unmanaged OpenAPI info.version stays at 2.4.0.
+	const paymentsDigest = "59c82ead79e0e54cbc7251c366cae2ead86c99182359354c031414decd9903e4"
+	if !strings.Contains(first, paymentsDigest) {
+		t.Fatal("unexpected reviewed Payments payload")
+	}
 	if strings.Contains(first, "releaseId") || strings.Contains(first, "approvalSha") {
 		t.Fatal("future approval identity in proposal")
 	}
@@ -102,7 +108,8 @@ func TestProposalFromTrustedHistory(t *testing.T) {
 	put(t, root, notes+"docs.md", "---\norders: patch\n---\nFix the guide.\n")
 	current := commit()
 	updated := proposal(current, links, true)
-	for _, expected := range []string{"3.0.0", "1.8.3", "docs/usage.md", "Fix the guide.", "Add refunds.", orders + "CHANGELOG.md", head} {
+	const ordersDigest = "bf0852f12e6a5bcec70518f757293549464c1675795a33eb7aa307f3c0a91d64"
+	for _, expected := range []string{paymentsDigest, ordersDigest, "3.0.0", "1.8.3", "docs/usage.md", "Fix the guide.", "Add refunds.", orders + "CHANGELOG.md", head} {
 		if !strings.Contains(updated, expected) {
 			t.Fatalf("refresh lost %q in %s", expected, updated)
 		}

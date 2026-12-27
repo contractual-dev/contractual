@@ -3,6 +3,7 @@
 package action
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -49,7 +50,12 @@ type proposalResult struct {
 // unstaged files or previous proposal branch participate in the calculation.
 func proposal(runtime commands.Runtime) (proposalResult, error) {
 	var req proposalRequest
-	if runtime.Input == nil || decodeRequest(io.LimitReader(runtime.Input, 1<<20), &req) != nil ||
+	if runtime.Input == nil {
+		return proposalResult{}, errors.New("missing proposal request")
+	}
+	const maxProposalBytes = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(runtime.Input, maxProposalBytes+1))
+	if err != nil || len(data) > maxProposalBytes || decodeRequest(bytes.NewReader(data), &req) != nil ||
 		req.ProtocolVersion != 1 || !fullSHA.MatchString(req.BaseSHA) || req.Repository == "" {
 		return proposalResult{}, errors.New("invalid proposal request")
 	}
@@ -156,7 +162,7 @@ func (repo gitRepo) sourceLinks(req proposalRequest, w *revisionWorkspace) (map[
 	}
 	links := make(map[string]sourcePR)
 	for _, f := range w.intents {
-		log, err := repo.read("log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+		log, err := repo.read("log", "--first-parent", "--diff-merges=first-parent", "--no-patch", "--no-renames",
 			"--no-show-signature", "--no-notes", "-1", "--format=%H %P", req.BaseSHA, "--", f.Path)
 		fields := strings.Fields(string(log))
 		if err != nil || len(fields) < 1 || len(fields) > 3 || !fullSHA.MatchString(fields[0]) {
