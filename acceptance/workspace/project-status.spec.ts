@@ -96,7 +96,13 @@ Feature(base, 'acceptance/features/project-status.feature', ({ test, Background,
       );
       await And(
         'the entire stdout parses as one versioned JSON project status report showing success',
-        () => expectStatusReport(project, 'success')
+        () => {
+          expectStatusReport(project, 'success');
+          expect(JSON.parse(project.result.stdout).project).toMatchObject({
+            contracts: [],
+            services: [{ name: 'checkout', consumes: ['@acme/inventory-api'] }],
+          });
+        }
       );
       await And('the CLI attempts no network requests and installs nothing', () =>
         expectNoInstallation(project)
@@ -125,7 +131,12 @@ Feature(base, 'acceptance/features/project-status.feature', ({ test, Background,
       );
       await And(
         'the entire stdout parses as one versioned JSON project status report showing failure',
-        () => expectStatusReport(project, 'failure')
+        () => {
+          expectStatusReport(project, 'failure');
+          const { error } = JSON.parse(project.result.stdout);
+          expect(error.message).toContain('orders-api');
+          expect(error.message).toMatch(missing);
+        }
       );
       await And(
         'stderr identifies "orders-api" as an unresolved local contract for "checkout"',
