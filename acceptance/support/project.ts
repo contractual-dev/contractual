@@ -37,7 +37,9 @@ type Result = { status: number; stdout: string; stderr: string };
 
 // Ask the kernel to stop only for the calls under observation. Single-stepping
 // every syscall of a Go process and its Git children can exhaust the timeout
-// on smaller runners. Keep following descendants and rejecting unknown lines.
+// on smaller runners. A new Go thread calls gettid before doing work. Tracing
+// it lets strace switch that thread to seccomp filtering immediately instead
+// of single-stepping until exit if it never executes a program or uses a socket.
 const monitorArgs = [
   '-f',
   '--seccomp-bpf',
@@ -45,7 +47,7 @@ const monitorArgs = [
   '-e',
   'signal=none',
   '-e',
-  'trace=%network,execve',
+  'trace=%network,execve,gettid',
   '-e',
   'inject=%network:error=ENETUNREACH',
 ];
@@ -250,7 +252,9 @@ export class Project {
     expect(this.checks).toHaveLength(count);
     for (const { trace } of this.checks) {
       expect(
-        trace.filter((line) => !/^\s*\d*\s*(?:execve\(|<\.\.\. execve resumed)/.test(line))
+        trace.filter(
+          (line) => !/^\s*\d*\s*(?:(?:execve|gettid)\(|<\.\.\. (?:execve|gettid) resumed>)/.test(line)
+        )
       ).toEqual([]);
     }
   }

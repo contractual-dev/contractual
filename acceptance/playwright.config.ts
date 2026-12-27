@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { defineConfig } from '@playwright/test';
 
 const report = process.env.CONTRACTUAL_NATIVE_TEST_REPORT;
@@ -21,7 +22,7 @@ export default defineConfig({
   ],
   outputDir: 'dist/results',
   timeout: 60_000,
-  workers: 4,
+  workers: Math.min(4, availableParallelism()),
   fullyParallel: true,
   retries: 0,
   forbidOnly: true,

@@ -237,6 +237,9 @@ Feature(base, 'acceptance/features/release-publication.feature', ({ test, Scenar
   test(
     ...Scenario('Find missed approvals by default and select one on request'),
     async ({ Given, And, When, Then, lab }) => {
+      // Seed three approvals, run four CLI operations and do a cold npm install.
+      // Keep each network and subprocess deadline in force on small runners.
+      test.setTimeout(120_000);
       await Given(
         'tagging is disabled and the authorized branch contains three tagless approvals at A',
         async (table) => {
