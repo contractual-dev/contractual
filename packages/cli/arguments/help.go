@@ -79,9 +79,10 @@ Options:
   -h, --help             display help for command
 
 Commands:
-  add [options]          Register a local contract
-  list [options] [name]  List contracts (optionally filter by name)
-  help [command]         display help for command
+  add [options]             Register a local contract
+  context [options] <name>  Inspect one contract at a Git commit
+  list [options] [name]     List contracts (optionally filter by name)
+  help [command]            display help for command
 `,
 	"contract add": `Usage: contractual contract add [options]
 
@@ -98,6 +99,18 @@ Options:
   --skip-validation            Skip spec validation
   -y, --yes                    Skip prompts and use defaults
   -h, --help                   display help for command
+`,
+	"contract context": `Usage: contractual contract context [options] <name>
+
+Read the committed contract, operation index and declared services offline.
+The default is HEAD. Local edits and installed packages are ignored.
+
+Options:
+  --commit <sha>     Full local Git commit ID
+  --digest <sha256>  Fail unless the selected payload has this digest
+  --file <path>      Include one selected UTF-8 file (requires --json)
+  --json             Output a versioned report
+  -h, --help         display help for command
 `,
 	"contract list": `Usage: contractual contract list [options] [name]
 
