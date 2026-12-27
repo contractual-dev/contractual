@@ -30,9 +30,18 @@ type approvedRevision struct {
 }
 
 type cumulativeComparison struct {
-	Baselines map[string]approvedRevision   `json:"baselines"`
-	To        string                        `json:"to"`
-	Results   types.Array[types.DiffResult] `json:"results"`
+	Baselines      map[string]approvedRevision   `json:"baselines"`
+	To             string                        `json:"to"`
+	Results        types.Array[types.DiffResult] `json:"results"`
+	DeclaredImpact map[string]declaredImpact     `json:"declaredImpact,omitempty"`
+}
+
+// A change can remove a service declaration as well as an API guarantee.
+// Keep both sides of the comparison, including explicit empty observations.
+// The comparison supplies the commit IDs and the contract's breaking verdict.
+type declaredImpact struct {
+	Before workspace.Dependents `json:"before"`
+	After  workspace.Dependents `json:"after"`
 }
 
 type revisionLocation struct {
@@ -55,10 +64,11 @@ type revisionFinding struct {
 }
 
 type revisionWorkspace struct {
-	sha       string
-	files     fstest.MapFS
-	contracts []workspace.Contract
-	intents   []types.ChangesetFile
+	sha          string
+	files        fstest.MapFS
+	contracts    []workspace.Contract
+	intents      []types.ChangesetFile
+	dependencies map[string]workspace.Dependents
 }
 
 // Materialize just the contract inputs in a bounded in-memory filesystem.
@@ -113,6 +123,7 @@ func (repo gitRepo) workspaceAt(sha string) *revisionWorkspace {
 		return nil
 	}
 	w.contracts = project.Contracts
+	w.dependencies = workspace.DeclaredDependencies(project.Services)
 	return w
 }
 
@@ -148,7 +159,7 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 	if previous == nil || current == nil || !slices.Equal(previous.contracts, current.contracts) {
 		return &diagnostic{"pr", "workspace-unavailable", "Check both contract directories, versions and changesets. This comparison requires a stable contract inventory."}
 	}
-	pr := &comparison{From: from, To: event.HeadSHA}
+	pr := &comparison{From: from, To: event.HeadSHA, DeclaredImpact: make(map[string]declaredImpact)}
 	var findings []revisionFinding
 	introduced := make(map[string]types.DiffResult)
 	for _, c := range current.contracts {
@@ -159,6 +170,7 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 		introduced[c.Name] = result
 		if len(result.Changes) != 0 {
 			pr.Results = append(pr.Results, result)
+			pr.DeclaredImpact[c.Name] = declaredImpact{previous.dependencies[c.Name], current.dependencies[c.Name]}
 			findings = append(findings, evidence...)
 		}
 	}
@@ -176,7 +188,11 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 	if err != nil {
 		return unavailable
 	}
-	cumulative := &cumulativeComparison{To: event.ProposedMergeSHA, Baselines: make(map[string]approvedRevision)}
+	cumulative := &cumulativeComparison{
+		To:             event.ProposedMergeSHA,
+		Baselines:      make(map[string]approvedRevision),
+		DeclaredImpact: make(map[string]declaredImpact),
+	}
 	decisions := make(map[string]versioning.Decision)
 	approved := make(map[string]*revisionWorkspace)
 	for _, c := range merged.contracts {
@@ -202,6 +218,7 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 		}
 		if len(result.Changes) != 0 {
 			cumulative.Results = append(cumulative.Results, result)
+			cumulative.DeclaredImpact[c.Name] = declaredImpact{before.dependencies[c.Name], merged.dependencies[c.Name]}
 			findings = append(findings, evidence...)
 		}
 		decisions[c.Name] = versioning.Decide(versioning.Facts{

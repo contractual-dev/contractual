@@ -3,7 +3,7 @@ import { expect, type Workspace } from '../support/bdd.js';
 import { order as originalOrder, register } from '../steps/project-documents.js';
 import { fileExists, setupRepoWithConfig, listFiles } from '../support/helpers.js';
 import { order, editOrder, schemas, versions } from '../support/review.js';
-import { type DataTable } from '../mapper/mapper.js';
+import { type StepArgument } from '../mapper/mapper.js';
 import { type BridgeState } from '../steps/bridge-state.js';
 
 export function expectEmptyDirectory(workspace: Workspace) {
@@ -119,7 +119,7 @@ export function expectVersionBump(bridge: BridgeState, impact: string) {
   expect(bridge.comparison!.version).toBe(impact);
 }
 
-export function expectVersionComponents(bridge: BridgeState, table: DataTable) {
+export function expectVersionComponents(bridge: BridgeState, table: StepArgument) {
   const [{ major, minor, patch, version }] = table.hashes();
   expect(bridge.comparison!.newVersion).toEqual({
     major: Number(major),

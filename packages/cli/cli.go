@@ -64,6 +64,8 @@ func Run(args []string, runtime commands.Runtime, version string) int {
 			return runtime.Setup(opts)
 		}
 		return runtime.ContractAdd(opts)
+	case "contract context":
+		return contractContext(invocation, runtime)
 	case "contract list":
 		name := ""
 		if len(invocation.Operands) > 0 {

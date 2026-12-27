@@ -74,6 +74,8 @@ export class Project {
     mkdirSync(this.dir);
     if (source) this.git('clone', '--quiet', '--template=', ...options, source, '.');
     else this.git('init', '--quiet', '--initial-branch=main', '--template=');
+    // Keep Git's background maintenance from changing .git during the read-only snapshot.
+    this.git('config', 'maintenance.auto', 'false');
     mkdirSync(join(this.dir, '.git/info'), { recursive: true });
     writeFileSync(join(this.dir, '.git/info/exclude'), 'node_modules/\n');
   }
