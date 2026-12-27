@@ -237,6 +237,17 @@ func compareContract(scope string, c workspace.Contract, old, next *revisionWork
 		return types.DiffResult{}, nil, false
 	}
 	result.Contract = c.Name
+	distributed, err := distributedChanges(c, old, next)
+	if err != nil {
+		return types.DiffResult{}, nil, false
+	}
+	if len(distributed) > 0 {
+		if len(result.Changes) == 0 {
+			result.SuggestedBump = types.SuggestedBumpPatch
+		}
+		result.Changes = append(result.Changes, distributed...)
+		result.Summary.Patch += len(distributed)
+	}
 	if len(result.Changes) == 0 {
 		result.SuggestedBump = types.SuggestedBumpNone
 		return result, nil, true

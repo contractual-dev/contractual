@@ -48,7 +48,7 @@ type versionResult struct {
 // Operational failures write diagnostics to stderr and return a nonzero status.
 func Run(args []string, runtime commands.Runtime) int {
 	if len(args) != 1 {
-		fmt.Fprintln(runtime.Output.Err, "Expected one Action operation: inspect, check, changeset, or version")
+		fmt.Fprintln(runtime.Output.Err, "Expected one Action operation: inspect, check, changeset, version, or proposal")
 		return 2
 	}
 
@@ -61,6 +61,8 @@ func Run(args []string, runtime commands.Runtime) int {
 		result, err = checkRequest(runtime)
 	case "changeset":
 		result, err = createChangeset(runtime.Input)
+	case "proposal":
+		result, err = proposal(runtime)
 	case "version":
 		result, err = version(runtime)
 	default:
