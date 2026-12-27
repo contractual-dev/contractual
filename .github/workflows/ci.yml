@@ -75,6 +75,8 @@ jobs:
         run: command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
       - name: Test offline project status and workspace setup
         run: pnpm test:e2e --project=project-status
+      - name: Compare working contracts against local Git approvals
+        run: pnpm test:e2e --project=review --grep 'Compare Payments against the intended Git history'
   native-package:
     uses: ./.github/workflows/native-package.yml
     with:
