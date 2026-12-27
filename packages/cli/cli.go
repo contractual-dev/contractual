@@ -102,6 +102,11 @@ func Run(args []string, runtime commands.Runtime, version string) int {
 		return runtime.PreStatus()
 	case "project status":
 		return runtime.ProjectStatus(invocation.String("format"), invocation.Operands)
+	case "registry inspect", "registry diff", "registry list":
+		return runtime.Registry(commands.RegistryOptions{
+			Command: invocation.Command, Format: invocation.String("format"), Operands: invocation.Operands,
+			Locked: invocation.Bool("locked"), From: invocation.String("from"), To: invocation.String("to"),
+		})
 	case "status":
 		return runtime.Status()
 	default:
