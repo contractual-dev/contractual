@@ -163,16 +163,30 @@ func (c *Client) Submit(ctx context.Context, name, version, tag string, data []b
 	if err == nil {
 		return nil
 	}
-	// Never expose raw npm logs. They may include scoped credentials.
-	detail := strings.ToLower(string(output))
-	switch {
-	case errors.Is(err, exec.ErrNotFound):
+	if errors.Is(err, exec.ErrNotFound) {
 		return errors.New("npm executable required")
-	case strings.Contains(detail, "e403") || strings.Contains(detail, "e401"):
-		return errors.New("npm publication permission denied")
-	case strings.Contains(detail, "conflict") || strings.Contains(detail, "409"):
-		return errors.New("npm version conflict")
-	default:
-		return fmt.Errorf("npm upload timed out or failed, verify exact %s@%s before retrying", name, version)
 	}
+	return uploadFailure(output, name, version)
+}
+
+// Read only npm's error code line. A registry port, path, request ID or
+// timestamp can contain the digits 409 even when no request reached npm.
+// Never expose raw diagnostics, which can contain scoped credentials.
+func uploadFailure(output []byte, name, version string) error {
+	for line := range strings.SplitSeq(string(output), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 4 || f[0] != "npm" || (f[1] != "error" && f[1] != "ERR!") || f[2] != "code" {
+			continue
+		}
+		switch f[3] {
+		case "E401", "E403", "ENEEDAUTH":
+			return errors.New("npm publication permission denied")
+		case "E409", "EPUBLISHCONFLICT":
+			return errors.New("npm version conflict")
+		case "ETIMEDOUT", "ESOCKETTIMEDOUT", "ERR_SOCKET_TIMEOUT", "FETCH_ERROR", "ECONNRESET":
+			return fmt.Errorf("npm upload timed out or lost its connection, verify exact %s@%s before retrying", name, version)
+		}
+		break
+	}
+	return fmt.Errorf("npm upload timed out or failed, verify exact %s@%s before retrying", name, version)
 }
