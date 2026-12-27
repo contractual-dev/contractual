@@ -64,6 +64,8 @@ func Run(args []string, runtime commands.Runtime, version string) int {
 			return runtime.Setup(opts)
 		}
 		return runtime.ContractAdd(opts)
+	case "contract diff", "contract breaking":
+		return compareContract(invocation, runtime)
 	case "contract context":
 		return contractContext(invocation, runtime)
 	case "contract list":

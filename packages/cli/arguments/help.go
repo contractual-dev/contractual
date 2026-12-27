@@ -81,7 +81,9 @@ Options:
 
 Commands:
   add [options]             Register a local contract
-  context [options] <name>  Inspect one contract at a Git commit
+  breaking [options] <name>  Fail on breaking changes to a working contract
+  context [options] <name>   Inspect one contract at a Git commit
+  diff [options] <name>      Compare a working contract with Git history
   list [options] [name]     List contracts (optionally filter by name)
   help [command]            display help for command
 `,
@@ -100,6 +102,26 @@ Options:
   --skip-validation            Skip spec validation
   -y, --yes                    Skip prompts and use defaults
   -h, --help                   display help for command
+`,
+	"contract diff": `Usage: contractual contract diff [options] <name>
+
+Compare working files with this contract's latest approval on the release branch.
+Completed comparisons exit 0, including breaking changes. Errors exit 2.
+
+Options:
+  --since <revision>  Local branch, tag, full commit SHA or release ID
+  --format <format>   Output format: text or json (default: "text")
+  -h, --help          display help for command
+`,
+	"contract breaking": `Usage: contractual contract breaking [options] <name>
+
+Compare working files with this contract's latest approval on the release branch.
+Exit 1 on breaking changes and 2 if the comparison cannot be performed.
+
+Options:
+  --since <revision>  Local branch, tag, full commit SHA or release ID
+  --format <format>   Output format: text or json (default: "text")
+  -h, --help          display help for command
 `,
 	"contract context": `Usage: contractual contract context [options] <name>
 

@@ -14,6 +14,7 @@ import (
 )
 
 type Finding struct {
+	Message        string `json:"message"`
 	Method         string `json:"method,omitempty"`
 	Path           string `json:"path"`
 	Pointer        string `json:"pointer"`
@@ -90,7 +91,7 @@ func CompareDocuments(kind string, left, right any) Comparison {
 	compatible := result.Summary.Breaking == 0
 	out := Comparison{Compatible: &compatible, SuggestedBump: result.SuggestedBump, Findings: []Finding{}}
 	for _, change := range result.Changes {
-		f := Finding{Code: change.Category, Classification: string(change.Severity), Change: "modified", Pointer: change.Path, Path: change.Path}
+		f := Finding{Message: change.Message, Code: change.Category, Classification: string(change.Severity), Change: "modified", Pointer: change.Path, Path: change.Path}
 		if change.Severity == types.SeverityNonBreaking {
 			f.Classification = "compatible"
 		}

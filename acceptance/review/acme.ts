@@ -143,7 +143,13 @@ export class Checkout extends Project {
         field === 'currency' ? { $ref: '../common/Currency.yaml' } : { type: 'number' };
     this.write(
       root(payments) + 'components/Money.yaml',
-      stringify({ type: 'object', properties, ...(required && { required: ['note'] }) })
+      // A typed optional property on a previously open request can reject existing clients.
+      stringify({
+        type: 'object',
+        additionalProperties: false,
+        properties,
+        ...(required && { required: ['note'] }),
+      })
     );
     if (fields.includes('currency'))
       this.write(root(payments) + 'common/Currency.yaml', 'type: string\nenum: [USD, EUR]\n');
