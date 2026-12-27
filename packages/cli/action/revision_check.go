@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/contractual-dev/contractual/internal/adapters/git"
 	"github.com/contractual-dev/contractual/internal/versioning"
 	"github.com/contractual-dev/contractual/packages/cli/commands"
 	"github.com/contractual-dev/contractual/packages/cli/config"
@@ -131,7 +132,7 @@ type gitRepo string
 func (repo gitRepo) read(args ...string) ([]byte, error) {
 	cmd := exec.Command("git", append([]string{"--no-replace-objects", "--literal-pathspecs"}, args...)...)
 	cmd.Dir = string(repo)
-	cmd.Env = append(cmd.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+	cmd.Env = git.LocalEnv(cmd)
 	return cmd.Output()
 }
 

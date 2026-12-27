@@ -20,6 +20,22 @@ var objectID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 const releasePath = ".contractual/release.json"
 
+// LocalEnv keeps registry and workflow credentials out of child processes
+// that only need to inspect local Git objects.
+func LocalEnv(cmd *exec.Cmd) []string {
+	env := cmd.Environ()
+	clean := env[:0]
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(key) {
+		case "NODE_AUTH_TOKEN", "NPM_TOKEN", "GITHUB_TOKEN", "GH_TOKEN":
+			continue
+		}
+		clean = append(clean, entry)
+	}
+	return append(clean, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+}
+
 // ReleaseHistory requires the caller to supply the full commit of the trusted
 // branch independently of the feature checkout. It never consults tags or HEAD.
 func ReleaseHistory(ctx context.Context, dir, trustedTip, producer string) ([]releases.Approval, error) {
@@ -29,7 +45,7 @@ func ReleaseHistory(ctx context.Context, dir, trustedTip, producer string) ([]re
 	read := func(args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"--no-replace-objects"}, args...)...)
 		cmd.Dir = dir
-		cmd.Env = append(cmd.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+		cmd.Env = LocalEnv(cmd)
 		data, err := cmd.Output()
 		if err != nil {
 			return nil, fmt.Errorf("git %s: cannot read local approval history: %w", args[0], err)

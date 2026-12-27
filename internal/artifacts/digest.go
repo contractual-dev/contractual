@@ -103,6 +103,22 @@ func schemaRole(role string) bool {
 	return role == "entrypoint" || role == "reference"
 }
 
+// DecodeMetadata rejects duplicate keys before field projection so ambiguous
+// private flags or repository destinations cannot be erased during decoding.
+func DecodeMetadata(data string) (map[string]any, error) {
+	if !json.Valid([]byte(data)) || !utf8.ValidString(data) {
+		return nil, errors.New("invalid metadata")
+	}
+	dec := json.NewDecoder(strings.NewReader(data))
+	dec.UseNumber()
+	value, err := decodeValue(dec, 0)
+	meta, ok := value.(map[string]any)
+	if err != nil || !ok {
+		return nil, errors.New("unsupported or ambiguous metadata")
+	}
+	return meta, nil
+}
+
 // ReviewedDigest matches the provisional acceptance/support/approval.ts
 // encoding on its admitted domain. Entrypoint and per-file roles are separate
 // inputs to the digest. Select enforces their relationship before approval.
@@ -116,15 +132,9 @@ func ReviewedDigest(p Payload) (string, error) {
 	if p.Metadata == "" {
 		p.Metadata = "{}"
 	}
-	if !json.Valid([]byte(p.Metadata)) || !utf8.ValidString(p.Metadata) {
-		return "", errors.New("invalid metadata")
-	}
-	dec := json.NewDecoder(strings.NewReader(p.Metadata))
-	dec.UseNumber()
-	value, err := decodeValue(dec, 0)
-	meta, ok := value.(map[string]any)
-	if err != nil || !ok {
-		return "", errors.New("unsupported or ambiguous metadata")
+	meta, err := DecodeMetadata(p.Metadata)
+	if err != nil {
+		return "", err
 	}
 	var files []map[string]any
 	for _, name := range slices.SortedFunc(maps.Keys(p.Files), compareNames) {

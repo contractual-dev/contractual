@@ -150,13 +150,23 @@ func (r *revisionWorkspace) validTargets() bool {
 	return true
 }
 
+// Explicitly opting an existing contract into npm is a metadata change.
+// Compare the first manifest against the Git-only approval. A rename or
+// removal needs its own migration policy and must not be silently accepted.
+func sameContract(old, current workspace.Contract) bool {
+	if old.PackageName == "" {
+		old.PackageName = current.PackageName
+	}
+	return old == current
+}
+
 // A feature compares its own branch point to its head. The cumulative
 // comparison starts independently for each contract at the last approval on
 // the trusted base, even if a later group approved other contracts.
 func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict bool) *diagnostic {
 	event := report.Revisions
 	previous, current := repo.workspaceAt(from), repo.workspaceAt(event.HeadSHA)
-	if previous == nil || current == nil || !slices.Equal(previous.contracts, current.contracts) {
+	if previous == nil || current == nil || !slices.EqualFunc(previous.contracts, current.contracts, sameContract) {
 		return &diagnostic{"pr", "workspace-unavailable", "Check both contract directories, versions and changesets. This comparison requires a stable contract inventory."}
 	}
 	pr := &comparison{From: from, To: event.HeadSHA, DeclaredImpact: make(map[string]declaredImpact)}
@@ -208,7 +218,7 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 			}
 			approved[approval.Commit] = before
 		}
-		if prior, found := before.contract(c.Name); !found || prior != c {
+		if prior, found := before.contract(c.Name); !found || !sameContract(prior, c) {
 			return unavailable
 		}
 		cumulative.Baselines[c.Name] = approvedRevision{approval.Commit, c.Version}

@@ -84,3 +84,11 @@ func TestReleaseHistory(t *testing.T) {
 		t.Fatalf("shallow clone appeared complete: %+v, %v", partial, err)
 	}
 }
+
+func TestLocalEnvRemovesRegistryCredentials(t *testing.T) {
+	cmd := exec.Command("git")
+	cmd.Env = []string{"NODE_AUTH_TOKEN=secret", "GH_TOKEN=secret", "NPM_TOKEN=secret", "GITHUB_TOKEN=secret", "HOME=/example"}
+	if got := strings.Join(LocalEnv(cmd), "\n"); strings.Contains(got, "secret") || !strings.Contains(got, "HOME=/example") {
+		t.Fatal("unsafe local Git environment")
+	}
+}
