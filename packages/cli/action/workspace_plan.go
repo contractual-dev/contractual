@@ -13,9 +13,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"testing/fstest"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/contractual-dev/contractual/internal/registry"
+	"github.com/contractual-dev/contractual/internal/releases"
 	"github.com/contractual-dev/contractual/internal/versioning"
 	"github.com/contractual-dev/contractual/internal/workspace"
 	"github.com/contractual-dev/contractual/packages/changesets"
@@ -46,7 +47,7 @@ type attribution struct {
 
 // Requested source labels are attribution only. Bind every supplied commit to
 // the actual first-parent history of the named contract's pending files.
-func (repo gitRepo) attributions(w *revisionWorkspace, raw string) (map[string][]attribution, map[string]int, error) {
+func (repo gitRepo) attributions(w *revisionWorkspace, tip, raw string) (map[string][]attribution, map[string]int, error) {
 	byName := map[string][]attribution{}
 	order := map[string]int{}
 	if raw == "" {
@@ -56,7 +57,7 @@ func (repo gitRepo) attributions(w *revisionWorkspace, raw string) (map[string][
 	if json.Unmarshal([]byte(raw), &byName) != nil || byName == nil {
 		return nil, nil, bad
 	}
-	all, err := repo.read("log", "--first-parent", "--reverse", "--format=%H", "--no-notes", "--no-show-signature", "HEAD", "--", ".contractual/changesets")
+	all, err := repo.read("log", "--first-parent", "--reverse", "--format=%H", "--no-notes", "--no-show-signature", tip, "--", ".contractual/changesets")
 	if err != nil {
 		return nil, nil, bad
 	}
@@ -74,7 +75,7 @@ func (repo gitRepo) attributions(w *revisionWorkspace, raw string) (map[string][
 		if len(files) == 0 || len(sources) == 0 {
 			return nil, nil, bad
 		}
-		args := []string{"log", "--first-parent", "--format=%H", "--no-notes", "--no-show-signature", "HEAD", "--"}
+		args := []string{"log", "--first-parent", "--format=%H", "--no-notes", "--no-show-signature", tip, "--"}
 		log, err := repo.read(append(args, files...)...)
 		if err != nil {
 			return nil, nil, bad
@@ -159,12 +160,8 @@ func registryDestination(rc []byte, name string) (string, error) {
 	return strings.TrimSuffix(u.String(), "/") + "/", nil
 }
 
-func (repo gitRepo) checkBump(w *revisionWorkspace, c workspace.Contract) (types.DiffResult, error) {
+func (repo gitRepo) checkBump(w *revisionWorkspace, c workspace.Contract, base string) (types.DiffResult, error) {
 	result := types.DiffResult{Contract: c.Name, SuggestedBump: types.SuggestedBumpNone}
-	base, err := repo.comparisonBase(w, c.Name, "")
-	if err != nil {
-		return result, err
-	}
 	right, err := comparisonDocument(w, c)
 	if err != nil || base == "" {
 		return result, err
@@ -215,7 +212,7 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 		}
 		return plan, err
 	}
-	pending, bytes, err := workspace.ReadPending(root.FS())
+	pending, pendingData, err := workspace.ReadPending(root.FS())
 	if err != nil {
 		return plan, err
 	}
@@ -228,9 +225,15 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 		}
 	}
 	if exiting {
+		active := channel
 		channel = ""
 		for _, c := range w.contracts {
-			if strings.Contains(c.Version, "-") && requested[c.Name] == "" {
+			v, err := semver.StrictNewVersion(c.Version)
+			if err != nil {
+				return plan, err
+			}
+			tag, _, _ := strings.Cut(v.Prerelease(), ".")
+			if tag == active && requested[c.Name] == "" {
 				w.intents = append(w.intents, types.ChangesetFile{Bumps: types.Object[types.BumpType]{c.Name: types.BumpPatch}, Body: "Promote the prerelease to stable."})
 				requested[c.Name] = types.BumpPatch
 			}
@@ -240,7 +243,11 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 		return plan, nil
 	}
 	repo := gitRepo(root.Name())
-	sources, order, err := repo.attributions(w, rawSources)
+	index, err := repo.approvalIndex()
+	if err != nil {
+		return plan, err
+	}
+	sources, order, err := repo.attributions(w, index.tip, rawSources)
 	if err != nil {
 		return plan, err
 	}
@@ -250,7 +257,8 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 		if requested[c.Name] == "" {
 			continue
 		}
-		delta, err := repo.checkBump(w, c)
+		approval, _ := releases.Latest(index.approvals, c.Name)
+		delta, err := repo.checkBump(w, c, approval.Commit)
 		if err != nil {
 			return plan, fmt.Errorf("%s: %w", c.Name, err)
 		}
@@ -265,9 +273,8 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 		return plan, nil
 	}
 
-	producer, err := repo.producerIdentity()
-	if err != nil {
-		return plan, err
+	if index.producer == "" {
+		return plan, errors.New("configure an origin to prepare a version proposal")
 	}
 	rc, err := readOptional(root, ".npmrc")
 	if err != nil {
@@ -277,9 +284,6 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 	record, err := readOptional(root, releaseFile)
 	if err != nil {
 		return plan, err
-	}
-	if record != nil {
-		previous[releaseFile] = &fstest.MapFile{Data: record}
 	}
 	result := proposalResult{}
 	var members []map[string]any
@@ -317,7 +321,7 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 	if err != nil {
 		return plan, err
 	}
-	data, err := json.MarshalIndent(map[string]any{"producer": producer, "words": reviewWords(identity), "contracts": members}, "", "  ")
+	data, err := json.MarshalIndent(map[string]any{"producer": index.producer, "words": reviewWords(identity), "contracts": members}, "", "  ")
 	if err != nil {
 		return plan, err
 	}
@@ -330,7 +334,7 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 	}
 	plan.Edits = append(plan.Edits, workspace.Edit{Path: releaseFile, Before: record, After: append(data, '\n')})
 	for _, f := range pending {
-		plan.Edits = append(plan.Edits, workspace.Edit{Path: f.Path, Before: bytes[f.Path]})
+		plan.Edits = append(plan.Edits, workspace.Edit{Path: f.Path, Before: pendingData[f.Path]})
 	}
 	return plan, nil
 }

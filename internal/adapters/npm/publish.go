@@ -5,7 +5,9 @@ package npm
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"maps"
 	"os/exec"
 
@@ -32,6 +34,7 @@ type Download struct {
 type Receipt struct {
 	Member                        publication.Member
 	Status                        string
+	ArchiveSHA256                 string
 	Attempted, Uploaded, Verified bool
 }
 
@@ -40,6 +43,12 @@ type Receipt struct {
 // A lost acknowledgement can be reconciled, but is never credited as a new
 // upload without both an acknowledgement and matching readback.
 func Publish(ctx context.Context, reg Registry, group []Package) ([]Receipt, error) {
+	return PublishWithReadback(ctx, reg, group, nil)
+}
+
+// PublishWithReadback optionally hands the exact independently verified registry
+// bytes to a synchronous consumer. Submitted or unconfirmed bytes never qualify.
+func PublishWithReadback(ctx context.Context, reg Registry, group []Package, keep func(Receipt, []byte)) ([]Receipt, error) {
 	if reg == nil || len(group) == 0 {
 		return nil, errors.New("missing registry or approval")
 	}
@@ -62,7 +71,7 @@ func Publish(ctx context.Context, reg Registry, group []Package) ([]Receipt, err
 	receipts := make([]Receipt, len(group))
 	var err error
 	for i, p := range group {
-		receipts[i] = deliver(ctx, reg, p.Delivery, files[i])
+		receipts[i] = deliver(ctx, reg, p.Delivery, files[i], keep)
 		if !receipts[i].Verified {
 			err = errors.New("npm delivery incomplete")
 		}
@@ -70,17 +79,29 @@ func Publish(ctx context.Context, reg Registry, group []Package) ([]Receipt, err
 	return receipts, err
 }
 
-func deliver(ctx context.Context, reg Registry, d publication.Delivery, files map[string]string) Receipt {
+func deliver(ctx context.Context, reg Registry, d publication.Delivery, files map[string]string, keep func(Receipt, []byte)) Receipt {
 	m := d.Approved
 	result := Receipt{Member: m, Status: "unresolved"}
 	if ctx.Err() != nil {
 		return result
 	}
+	var err error
 	var channel string
-	result.Status, channel = inspect(d, files, reg.Read(ctx, m), nil)
-	if result.Status != "upload" {
+	read := reg.Read(ctx, m)
+	finish := func() Receipt {
 		result.Verified = result.Status == "verified"
+		result.Uploaded = result.Verified && result.Attempted && err == nil
+		if result.Verified {
+			result.ArchiveSHA256 = fmt.Sprintf("%x", sha256.Sum256(read.Archive))
+			if keep != nil {
+				keep(result, read.Archive)
+			}
+		}
 		return result
+	}
+	result.Status, channel = inspect(d, files, read, nil)
+	if result.Status != "upload" {
+		return finish()
 	}
 	tgz, err := pack(ctx, files)
 	if err != nil || ctx.Err() != nil {
@@ -94,11 +115,10 @@ func deliver(ctx context.Context, reg Registry, d publication.Delivery, files ma
 	err = reg.Create(ctx, m, channel, bytes.Clone(tgz))
 	result.Status = "unresolved"
 	if ctx.Err() == nil {
-		result.Status, _ = inspect(d, files, reg.Read(ctx, m), tgz)
+		read = reg.Read(ctx, m)
+		result.Status, _ = inspect(d, files, read, tgz)
 	}
-	result.Verified = result.Status == "verified"
-	result.Uploaded = result.Verified && err == nil
-	return result
+	return finish()
 }
 
 func inspect(d publication.Delivery, files map[string]string, r Download, submitted []byte) (string, string) {

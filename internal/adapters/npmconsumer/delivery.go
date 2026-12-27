@@ -4,6 +4,7 @@ package npmconsumer
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,11 +13,36 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/contractual-dev/contractual/internal/adapters/npm"
 	"github.com/contractual-dev/contractual/internal/registry"
 )
+
+// LockVersion serializes cooperating writers on one host for one registry,
+// package and version. It does not protect other hosts or mutable dist-tags.
+// Callers must re-read the registry before submitting and after any upload.
+func (c *Client) LockVersion(ctx context.Context, name, version string) (func(), error) {
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Endpoint()+"\x00"+name+"\x00"+version)))
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		unlock, err := tryVersionLock(key)
+		if err != nil {
+			return nil, fmt.Errorf("local publication lock: %w", err)
+		}
+		if unlock != nil {
+			return unlock, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
 
 type Observation struct {
 	Absent, First bool

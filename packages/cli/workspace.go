@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -119,7 +120,7 @@ func (c *localCommand) execute() error {
 		}
 		return nil
 	case "contract sync":
-		if (name == "") == !c.Bool("all") {
+		if (name != "") == c.Bool("all") {
 			return errors.New("specify one contract or --all")
 		}
 		count, err := action.SyncWorkspace(c.root, name)
@@ -162,6 +163,9 @@ func (c *localCommand) execute() error {
 func (c *localCommand) initPackage(name string) error {
 	pkg := c.String("package-name")
 	if !c.Bool("yes") && !prompts.IsCI() {
+		if c.Input == nil {
+			return errors.New("use --yes to confirm package setup")
+		}
 		project, issue := workspace.Inspect(c.root.FS())
 		if issue != nil {
 			return issue
@@ -303,12 +307,12 @@ func (c *localCommand) versioning(name string) error {
 		return nil
 	}
 	if apply {
-		if state.Exit {
-			plan.Edits = append(plan.Edits, workspace.Edit{Path: preFile, Before: before})
-		}
 		if !c.Bool("yes") && c.Command == "changeset apply" {
-			if c.String("format") == "json" || prompts.IsCI() {
+			if c.Input == nil || c.String("format") == "json" || prompts.IsCI() {
 				return errors.New("use --yes to confirm changeset application")
+			}
+			for _, member := range plan.Contracts {
+				c.Output.Println(member.Name, member.Prior, "->", member.Version)
 			}
 			p := prompts.Prompter{Input: c.Input, Output: c.Output.Out}
 			ok, err := p.Confirm("Apply changesets?", false, prompts.Options{Interactive: true})
@@ -318,6 +322,21 @@ func (c *localCommand) versioning(name string) error {
 			if !ok {
 				return errors.New("changeset application cancelled")
 			}
+			// The confirmation can wait indefinitely. Recheck read-only inputs
+			// (including the selected approval) as well as files we will edit.
+			fresh, err := action.PlanWorkspace(c.root, state.Tag, state.Exit, sources)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(fresh, plan) {
+				return errors.New("proposal changed during confirmation, review the new changeset plan")
+			}
+		}
+		if _, current, err := c.channel(); err != nil || !slices.Equal(current, before) {
+			return errors.New("prerelease state changed while planning")
+		}
+		if state.Exit {
+			plan.Edits = append(plan.Edits, workspace.Edit{Path: preFile, Before: before})
 		}
 		if err := workspace.ApplyEdits(c.root, plan.Edits); err != nil {
 			return err
@@ -342,7 +361,7 @@ func (c *localCommand) versioning(name string) error {
 		}
 		return json.NewEncoder(c.Output.Out).Encode(output)
 	}
-	if c.String("format") != "json" {
+	if c.String("format") != "json" && (c.Command != "changeset apply" || c.Bool("yes")) {
 		for _, m := range plan.Contracts {
 			c.Output.Println(m.Name, m.Prior, "->", m.Version)
 		}

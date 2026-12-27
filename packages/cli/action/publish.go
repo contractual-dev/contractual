@@ -5,6 +5,7 @@ package action
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,9 @@ import (
 // merged PR ownership and source associations against GitHub. Only immutable
 // revisions and an explicit first-package grant cross the process boundary.
 type publishRequest struct {
+	GroupTag        string `json:"groupTag,omitempty"`
+	GitHubRelease   bool   `json:"githubRelease,omitempty"`
+	CaptureArchives bool   `json:"captureArchives,omitempty"`
 	ReadOnly        bool   `json:"readOnly,omitempty"`
 	ProtocolVersion int    `json:"protocolVersion"`
 	Repository      string `json:"repository"`
@@ -36,15 +40,16 @@ type publishRequest struct {
 }
 
 type publishedMember struct {
-	Contract  string             `json:"contract"`
-	Package   string             `json:"package"`
-	Version   string             `json:"version"`
-	Digest    string             `json:"digest"`
-	Status    string             `json:"status"`
-	Attempted bool               `json:"attempted"`
-	Uploaded  bool               `json:"uploaded"`
-	Verified  bool               `json:"verified"`
-	Evidence  npm.GitHubEvidence `json:"evidence"`
+	ArchiveSHA256 string             `json:"archiveSha256,omitempty"`
+	Contract      string             `json:"contract"`
+	Package       string             `json:"package"`
+	Version       string             `json:"version"`
+	Digest        string             `json:"digest"`
+	Status        string             `json:"status"`
+	Attempted     bool               `json:"attempted"`
+	Uploaded      bool               `json:"uploaded"`
+	Verified      bool               `json:"verified"`
+	Evidence      npm.GitHubEvidence `json:"evidence"`
 }
 
 type publishReport struct {
@@ -73,7 +78,9 @@ func publish(runtime commands.Runtime) int {
 	raw, err := io.ReadAll(io.LimitReader(runtime.Input, limit+1))
 	var req publishRequest
 	if err != nil || len(raw) > limit || decodeRequest(bytes.NewReader(raw), &req) != nil ||
-		req.ProtocolVersion != 1 || (req.ReadOnly && req.Initial != "") || req.Repository == "" || req.Branch == "" ||
+		req.ProtocolVersion != 1 || (req.ReadOnly && req.Initial != "") ||
+		(req.CaptureArchives && !req.GitHubRelease) || (req.GitHubRelease && (!req.ReadOnly || req.GroupTag == "")) ||
+		req.Repository == "" || req.Branch == "" ||
 		!fullSHA.MatchString(req.BaseSHA) || !fullSHA.MatchString(req.ApprovalSHA) || !fullSHA.MatchString(req.ProposalSHA) {
 		return fail("invalid-publication-request")
 	}
@@ -91,7 +98,24 @@ func publish(runtime commands.Runtime) int {
 	if err != nil {
 		return fail("registry-unavailable")
 	}
-	report, err := publishGroup(ctx, registry, group)
+	var keep func(npm.Receipt, []byte)
+	var retentionErr error
+	if req.CaptureArchives {
+		root, err := os.OpenRoot(os.TempDir())
+		if err != nil {
+			return fail("archive-unavailable")
+		}
+		defer root.Close()
+		keep = func(r npm.Receipt, b []byte) {
+			if retentionErr == nil {
+				retentionErr = retainReadback(root, r, b)
+			}
+		}
+	}
+	report, err := publishVerified(ctx, registry, group, keep)
+	if retentionErr != nil {
+		return fail("archive-unavailable")
+	}
 	// Partial delivery is still an error. Keep independent receipts available
 	// for diagnostics without treating any prior receipt as retry evidence.
 	if len(report.Receipts) != 0 {
@@ -105,8 +129,33 @@ func publish(runtime commands.Runtime) int {
 	return 0
 }
 
+// TempDir is the per-invocation private home owned by the finalizer. Use an
+// exclusive filename based only on a verified hash, never on package metadata.
+func retainReadback(root *os.Root, r npm.Receipt, data []byte) error {
+	if !r.Verified || r.Attempted || r.Uploaded || r.ArchiveSHA256 != fmt.Sprintf("%x", sha256.Sum256(data)) || len(data) == 0 {
+		return errors.New("invalid readback")
+	}
+	file := r.ArchiveSHA256 + ".tgz"
+	f, err := root.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = root.Remove(file)
+	}
+	return err
+}
+
 func publishGroup(ctx context.Context, registry npm.Registry, group []npm.Package) (publishReport, error) {
-	receipts, err := npm.Publish(ctx, registry, group)
+	return publishVerified(ctx, registry, group, nil)
+}
+
+func publishVerified(ctx context.Context, registry npm.Registry, group []npm.Package, keep func(npm.Receipt, []byte)) (publishReport, error) {
+	receipts, err := npm.PublishWithReadback(ctx, registry, group, keep)
 	if len(receipts) == 0 {
 		return publishReport{}, err
 	}
@@ -115,7 +164,7 @@ func publishGroup(ctx context.Context, registry npm.Registry, group []npm.Packag
 	for _, r := range receipts {
 		m := r.Member
 		report.Receipts = append(report.Receipts, publishedMember{
-			Contract: m.Contract, Package: m.Package, Version: m.Version, Digest: m.Digest,
+			Contract: m.Contract, Package: m.Package, Version: m.Version, Digest: m.Digest, ArchiveSHA256: r.ArchiveSHA256,
 			Status: r.Status, Attempted: r.Attempted, Uploaded: r.Uploaded, Verified: r.Verified,
 			Evidence: npm.GitHubDiagnostics(registry, m),
 		})
@@ -174,11 +223,11 @@ func (repo gitRepo) approvedPackages(ctx context.Context, req publishRequest) ([
 	if w == nil || len(w.intents) != 0 {
 		return nil, errApproval
 	}
-	if !repo.allowsPublication(req) {
+	id := req.ApprovalSHA[:7] + "-" + history[0].Words
+	if !repo.allowsPublication(req, id) {
 		return nil, errPolicy
 	}
 	var group []npm.Package
-	id := req.ApprovalSHA[:7] + "-" + history[0].Words
 	for _, member := range release.Contracts {
 		if member.NPM.Name == "" {
 			continue
@@ -200,7 +249,10 @@ func (repo gitRepo) approvedPackages(ctx context.Context, req publishRequest) ([
 			return nil, errPackage
 		}
 		m := publication.Member{Producer: req.Repository, Contract: c.Name, Package: c.PackageName, Version: c.Version, Registry: "https://npm.pkg.github.com/", Digest: member.Digest}
-		d := publication.Delivery{Approved: m, Proposed: m, Commit: req.ApprovalSHA, ReleaseID: id, TagDisabled: true, WriteGranted: !req.ReadOnly}
+		d := publication.Delivery{Approved: m, Proposed: m, Commit: req.ApprovalSHA, ReleaseID: id, TagDisabled: req.GroupTag == "", WriteGranted: !req.ReadOnly}
+		if req.GroupTag != "" {
+			d.TagCommit = req.ApprovalSHA
+		}
 		d.Proposed.Digest = digest
 		if !d.Validate() {
 			return nil, errApproval
@@ -255,16 +307,28 @@ func (repo gitRepo) matchesPlan(req publishRequest, files []plannedFile) bool {
 	return len(expected) == 0
 }
 
-func (repo gitRepo) allowsPublication(req publishRequest) bool {
+func (repo gitRepo) allowsPublication(req publishRequest, id string) bool {
 	raw, ok := repo.blob(req.ApprovalSHA, "contractual.yaml", "contractual.yml")
 	var config struct {
 		Release struct {
 			Branch string `yaml:"branch"`
 			Tag    *bool  `yaml:"tag"`
+			GitHub bool   `yaml:"github"`
 		} `yaml:"release"`
 	}
-	if !ok || yaml.Unmarshal(raw, &config) != nil || config.Release.Tag == nil || *config.Release.Tag {
+	if !ok || yaml.Unmarshal(raw, &config) != nil || config.Release.Tag == nil ||
+		*config.Release.Tag != (req.GroupTag != "") || (req.GitHubRelease && !config.Release.GitHub) {
 		return false
+	}
+	if req.GroupTag != "" {
+		if req.GroupTag != id {
+			return false
+		}
+		// Require the exact same lightweight ref checked by the trusted workflow.
+		target, err := repo.read("show-ref", "--verify", "--hash", "refs/tags/"+id)
+		if err != nil || strings.TrimSpace(string(target)) != req.ApprovalSHA {
+			return false
+		}
 	}
 	branch := config.Release.Branch
 	if branch == "" {

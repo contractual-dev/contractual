@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"path"
 	"regexp"
@@ -22,7 +21,6 @@ import (
 	"github.com/contractual-dev/contractual/internal/workspace"
 	"github.com/contractual-dev/contractual/packages/differs/core"
 	"github.com/contractual-dev/contractual/packages/types"
-	"go.yaml.in/yaml/v3"
 )
 
 type ContractFinding struct {
@@ -65,7 +63,7 @@ func CompareContract(dir, name, since string) (ContractComparison, error) {
 	if !ok {
 		return fail("unknown-contract", fmt.Errorf("local contract %q was not found", name))
 	}
-	base, err := repo.comparisonBase(current, name, since)
+	base, err := repo.comparisonBase(name, since)
 	if err != nil {
 		return fail("baseline-unavailable", err)
 	}
@@ -249,7 +247,7 @@ func (repo gitRepo) localCommit(ref string) string {
 	return sha
 }
 
-func (repo gitRepo) comparisonBase(w *revisionWorkspace, name, since string) (string, error) {
+func (repo gitRepo) comparisonBase(name, since string) (string, error) {
 	if since != "" && !displayID.MatchString(since) {
 		unknown := errors.New("select an existing local branch, tag, full commit SHA or release ID")
 		if fullSHA.MatchString(since) {
@@ -277,64 +275,88 @@ func (repo gitRepo) comparisonBase(w *revisionWorkspace, name, since string) (st
 		return "", unknown
 	}
 
-	// Only approvals introduced on the configured release branch count.
-	// A version proposal committed on this checkout is still pending.
-	var cfg struct {
-		Release struct {
-			Branch string `yaml:"branch"`
-		} `yaml:"release"`
-	}
-	for _, file := range []string{"contractual.yaml", "contractual.yml"} {
-		if f := w.files[file]; f != nil {
-			if err := yaml.Unmarshal(f.Data, &cfg); err != nil {
-				return "", errors.New("invalid release configuration")
-			}
-		}
-	}
-	branch := cfg.Release.Branch
-	if branch == "" {
-		branch = "main"
-	}
-	if _, err := repo.read("check-ref-format", "refs/heads/"+branch); err != nil {
-		return "", errors.New("invalid release branch")
-	}
-	tip := repo.localCommit("refs/heads/" + branch)
-	if tip == "" {
-		tip = repo.localCommit("refs/remotes/origin/" + branch)
-	}
-	if tip == "" {
-		return "", errors.New("fetch the full history of the configured release branch before comparing")
-	}
-	origin, _ := repo.read("config", "--local", "--get", "remote.origin.url")
-	producer := strings.TrimSpace(string(origin))
-	if u, err := url.Parse(producer); err == nil && u.Scheme == "file" {
-		producer = u.Path
-	} else if err == nil && u.Hostname() == "github.com" {
-		producer = strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), ".git")
-	} else if s, ok := strings.CutPrefix(producer, "git@github.com:"); ok {
-		producer = strings.TrimSuffix(s, ".git")
-	}
-	if producer == "" {
-		// A new local project needs no remote to prove that no release
-		// record has ever existed. Never infer an identity from a proposal.
-		shallow, err := repo.read("rev-parse", "--is-shallow-repository")
-		if err != nil || strings.TrimSpace(string(shallow)) != "false" {
-			return "", git.ErrShallowHistory
-		}
-		seen, err := repo.read("rev-list", "--first-parent", "--max-count=1", tip, "--", ".contractual/release.json")
-		if since == "" && err == nil && len(seen) == 0 {
-			return "", nil
-		}
-		return "", errors.New("configure origin for approval history or select a Git revision with --since")
-	}
-	history, err := git.ReleaseHistory(context.Background(), string(repo), tip, producer)
+	index, err := repo.approvalIndex()
 	if err != nil {
 		return "", err
 	}
 	if since != "" {
-		approval, err := releases.Resolve(history, since)
+		approval, err := releases.Resolve(index.approvals, since)
 		return approval.Commit, err
 	}
-	approval, _ := releases.Latest(history, name)
+	approval, _ := releases.Latest(index.approvals, name)
 	return approval.Commit, nil
+}
+
+type approvalIndex struct {
+	tip, producer string
+	approvals     []releases.Approval
+}
+
+// Discovery follows the fetched default branch and its committed release policy.
+// A feature branch cannot elect itself, even by changing contractual.yaml or
+// moving the local release branch. Explicit --since Git revisions remain valid
+// comparison inputs but never establish approval.
+func (repo gitRepo) approvalIndex() (approvalIndex, error) {
+	ctx := context.Background()
+	remote, err := repo.read("for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/origin/")
+	if err != nil {
+		return approvalIndex{}, errors.New("cannot read remote tracking references")
+	}
+	if len(remote) > 0 {
+		history, err := git.OpenHistory(ctx, string(repo))
+		if err != nil {
+			return approvalIndex{}, err
+		}
+		for _, a := range history.Approvals {
+			if a.Producer != history.Producer {
+				return approvalIndex{}, errors.New("approval producer mismatch")
+			}
+		}
+		tip := repo.localCommit("refs/remotes/origin/" + history.Branch)
+		if tip == "" {
+			return approvalIndex{}, errors.New("fetch the configured release branch before comparing")
+		}
+		return approvalIndex{tip, history.Producer, history.Approvals}, nil
+	}
+
+	// A repository initialized locally may have no remote-tracking refs yet.
+	// Anchor this fallback to policy committed on the local default branch.
+	tip := repo.localCommit("refs/heads/main")
+	if tip == "" {
+		tip = repo.localCommit("refs/heads/master")
+	}
+	if tip == "" {
+		return approvalIndex{}, errors.New("fetch the full history of the configured release branch before comparing")
+	}
+	policy, err := (git.History{Dir: string(repo)}).PolicyAt(ctx, tip)
+	if err != nil {
+		return approvalIndex{}, err
+	}
+	if branch := policy.Release.Branch; branch != "" {
+		if _, err := repo.read("check-ref-format", "refs/heads/"+branch); err != nil {
+			return approvalIndex{}, errors.New("invalid release branch")
+		}
+		tip = repo.localCommit("refs/heads/" + branch)
+		if tip == "" {
+			return approvalIndex{}, errors.New("fetch the full history of the configured release branch before comparing")
+		}
+	}
+	origin, _ := repo.read("config", "--local", "--get", "remote.origin.url")
+	if len(origin) == 0 {
+		shallow, err := repo.read("rev-parse", "--is-shallow-repository")
+		if err != nil || strings.TrimSpace(string(shallow)) != "false" {
+			return approvalIndex{}, git.ErrShallowHistory
+		}
+		seen, err := repo.read("rev-list", "--first-parent", "--max-count=1", tip, "--", releaseFile)
+		if err == nil && len(seen) == 0 {
+			return approvalIndex{tip: tip}, nil
+		}
+		return approvalIndex{}, errors.New("configure origin for approval history or select a Git revision with --since")
+	}
+	producer, err := repo.producerIdentity()
+	if err != nil {
+		return approvalIndex{}, err
+	}
+	history, err := git.ReleaseHistory(ctx, string(repo), tip, producer)
+	return approvalIndex{tip, producer, history}, err
 }

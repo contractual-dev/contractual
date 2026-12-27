@@ -288,6 +288,17 @@ func reconcilePackage(ctx context.Context, item npm.Package, write bool) (releas
 	if err != nil {
 		return report, err
 	}
+	if current.Absent && write {
+		unlock, err := client.LockVersion(ctx, m.Package, m.Version)
+		if err != nil {
+			return report, err
+		}
+		defer unlock()
+		current, err = client.Observe(ctx, m.Package, m.Version)
+		if err != nil {
+			return report, err
+		}
+	}
 	var uploadErr error
 	var packed []byte
 	if current.Absent {

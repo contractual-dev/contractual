@@ -25,6 +25,27 @@ With `--locked`, the working directory must have a matching direct dependency in
 
 Verification covers archive integrity, package identity, data files, the reference closure and reviewed payload digest. Git provenance stays declared and unverified. Successful comparisons apply Contractual's structural differ to both resolved documents in the supplied order. Incomplete analysis gives no compatibility verdict. Recursive or ambiguous references currently stop comparison.
 
-Generic npm has no complete inventory here. `contractual registry list` reports unsupported coverage against an explicitly configured default registry. The in-memory inventory tests cover supplied pages only.
+## Discover visible packages
+
+`contractual registry list --format json` checks a bounded page of up to 20 search results when the user npmrc explicitly sets the active default `registry`. The CLI checks each scoped candidate against its archive. Search can filter private packages and omit older versions. A successful result has `coverage: partial` and `complete: false`. A search that returns no visible candidates requires an access check. An unsupported search endpoint, scope-only configuration or GitHub Packages route produces `coverage: unsupported`. Use `registry inspect` with a known name and selector in those cases.
+
+## Reconcile an approved release
+
+```sh
+contractual release list
+contractual release inspect <release-id>
+contractual release plan <release-id> --format json
+contractual release publish <release-id> --format json
+```
+
+Fetch the release branch and tags from the trusted origin first. The CLI reads approvals from first-parent history and rebuilds packages from committed blobs. The ID is optional for plan and publish. Omitting it selects all recorded approvals, including missed versions. A required Git tag must already point to the approval. Use the GitHub Action for publishing to GitHub Packages or creating GitHub Releases.
+
+The local publisher requires native npm and a token for the reviewed registry. An absent package at an unfamiliar registry may be a hidden permission denial. First publication through this CLI is limited to an authenticated IP loopback registry with an identity endpoint. A first beta is blocked. A beta can use the beta channel once a stable default exists.
+
+On retry, use the same approval and registry. The CLI checks each package independently. It verifies existing archives, attempts missing uploads and checks registry state again after each attempt. A lost response can leave a package unresolved until a new run verifies its contents. Conflicting content or producer identity stops that package from completing. Avoid generating a replacement version solely to retry.
+
+The local lock coordinates Contractual writers for an exact version on the same host and account. It cannot serialize separate runners, other clients or different versions. The CLI preserves a newer default that it observes before upload. A provider that accepts unconditional overwrites of `latest` can still regress if an older write arrives late. Serialize stable publication by package or use a provider that enforces monotonic updates. This limitation applies to plain Verdaccio 6.10.3.
+
+Set `CONTRACTUAL_ARCHIVE_DIR` to an absolute path to keep verified archives. In a fresh checkout of the producer, run `contractual release verify <archive.tgz> --format json` to compare its files against the approval without npm or registry access. Compare the reported SHA-256 with an independently retained receipt when exact compressed bytes matter. Workspace previews from `contractual package export <contract> --output <new-directory>` carry no approval.
 
 Run `go test ./internal/registry ./internal/artifacts ./internal/adapters/npm... ./packages/cli` for classification, references, archive safety and a loopback registry with independently generated packages. The private Verdaccio and hosted acceptance journeys remain separate.

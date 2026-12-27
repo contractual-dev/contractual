@@ -56,12 +56,21 @@ func ReadPending(root fs.FS) ([]types.ChangesetFile, map[string][]byte, error) {
 		return nil, nil, err
 	}
 	var pending []types.ChangesetFile
+	budget := int64(8 << 20)
 	for _, entry := range entries {
 		filename := entry.Name()
-		if !strings.HasSuffix(filename, ".md") || filename == "README.md" {
+		if !strings.HasSuffix(filename, ".md") {
 			continue
 		}
 		location := path.Join(intentDir, filename)
+		meta, err := entry.Info()
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(pending) >= 1024 || meta.Size() > 1<<20 || meta.Size() > budget {
+			return nil, nil, fmt.Errorf("changeset input exceeds workspace limits at %s", location)
+		}
+		budget -= meta.Size()
 		data, err := regularFile(root, location)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", location, err)
@@ -238,7 +247,9 @@ func (e Edit) apply(root *os.Root) error {
 	_, err = file.Write(e.After)
 	err = errors.Join(err, file.Close())
 	if err == nil && e.Before != nil {
-		err = root.Rename(name, e.Path)
+		if err = e.check(root); err == nil {
+			err = root.Rename(name, e.Path)
+		}
 	}
 	if err != nil {
 		return errors.Join(err, root.Remove(name))

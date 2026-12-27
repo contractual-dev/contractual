@@ -17,6 +17,13 @@ import (
 	"github.com/contractual-dev/contractual/packages/cli/presentation"
 )
 
+type beforeConfirmation func()
+
+func (amend beforeConfirmation) Read(buf []byte) (int, error) {
+	amend()
+	return copy(buf, "yes\n"), nil
+}
+
 func TestLocalVersioning(t *testing.T) {
 	t.Setenv("CONTRACTUAL_VERIFIED_SOURCES", "")
 	dir := t.TempDir()
@@ -81,6 +88,19 @@ func TestLocalVersioning(t *testing.T) {
 		t.Fatal("insufficient request edited the proposal")
 	}
 	run(0, "changeset", "add", "--contract", "payments", "--bump", "major", "--message", "Remove route")
+	// Simulate another contributor amending the proposal while the user
+	// reads the preview. Even a confirmed application must stop.
+	for _, variable := range []string{"CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI"} {
+		t.Setenv(variable, "")
+	}
+	var preview, problem bytes.Buffer
+	input := beforeConfirmation(func() {
+		write(".contractual/changesets/amended.md", "---\npayments: patch\n---\nAdditional change\n")
+	})
+	code := cli.Run([]string{"changeset", "apply"}, commands.Runtime{Cwd: dir, Input: input, Output: presentation.Output{Out: &preview, Err: &problem}}, "test")
+	if code != 2 || !strings.Contains(problem.String(), "changed during confirmation") || read(record) != snapshot {
+		t.Fatalf("stale confirmation: %d: %s %s", code, preview.String(), problem.String())
+	}
 	run(0, "pre", "enter", "beta")
 	if !strings.Contains(run(0, "pre", "status", "--format", "json"), "beta") {
 		t.Fatal("expected active channel")
