@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
+	catalog "github.com/contractual-dev/contractual/internal/registry"
 )
 
 type Member struct {
@@ -44,11 +45,11 @@ type Plan struct {
 }
 
 var (
-	fullSHA    = regexp.MustCompile(`^[a-f0-9]{40}([a-f0-9]{24})?$`)
-	displayID  = regexp.MustCompile(`^[a-f0-9]{7}-[a-z]+-[a-z]+-[a-z]+$`)
-	digest     = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	scopedName = regexp.MustCompile(`^@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
-	contract   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	fullSHA   = regexp.MustCompile(`^[a-f0-9]{40}([a-f0-9]{24})?$`)
+	displayID = regexp.MustCompile(`^[a-f0-9]{7}-[a-z]+-[a-z]+-[a-z]+$`)
+	digest    = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	producer  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	contract  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
 func validRegistry(raw string) bool {
@@ -63,10 +64,17 @@ func validRegistry(raw string) bool {
 }
 
 func validMember(m Member) bool {
-	_, err := semver.StrictNewVersion(m.Version)
-	return err == nil && !strings.Contains(m.Version, "+") &&
-		strings.TrimSpace(m.Producer) != "" && !strings.ContainsAny(m.Producer, "@?#\r\n") && contract.MatchString(m.Contract) &&
-		scopedName.MatchString(m.Package) && digest.MatchString(m.Digest) && validRegistry(m.Registry)
+	if !catalog.ValidateName(m.Package) || !catalog.Exact(m.Version) || strings.Contains(m.Version, "+") ||
+		!digest.MatchString(m.Digest) || !contract.MatchString(m.Contract) || !validRegistry(m.Registry) {
+		return false
+	}
+	if producer.MatchString(m.Producer) {
+		return true
+	}
+	// Local fixture repositories must never leak into a remote registry.
+	u, _ := url.Parse(m.Registry)
+	return (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1") && path.IsAbs(m.Producer) &&
+		path.Clean(m.Producer) == m.Producer && !strings.ContainsAny(m.Producer, "@?#\r\n")
 }
 
 // Validate checks the binding to the supplied Git evidence. The caller must

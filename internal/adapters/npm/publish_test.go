@@ -200,3 +200,52 @@ func TestMissingNpmAndNoWritePermission(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishAndInspectAgree(t *testing.T) {
+	makeOpenAPI := func(t *testing.T, data string) Package {
+		t.Helper()
+		p := approved(t, "payments-api", "3.0.0")
+		p.Payload.Type, p.Payload.Entrypoint = "openapi", "openapi.yaml"
+		p.Payload.Files = map[string]artifacts.File{"openapi.yaml": {Role: "entrypoint", Data: data}}
+		return p
+	}
+	const api = "openapi: 3.1.0\ninfo: {title: Payments, version: 3.0.0}\npaths: {}\n"
+	for name, tc := range map[string]struct {
+		api      string
+		producer string
+		valid    bool
+	}{
+		"verified":                {"", "acme/contracts", true},
+		"unbound producer":        {"", "acme", false},
+		"URL producer":            {"", "https://github.com/acme/contracts", false},
+		"invalid path":            {"", "../acme/contracts", false},
+		"invalid OpenAPI version": {"openapi: 2.0.0\ninfo: {}", "acme/contracts", false},
+		"missing info":            {"openapi: 3.1.0\npaths: {}", "acme/contracts", false},
+		"schema as API":           {"false", "acme/contracts", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := tc.api
+			if data == "" {
+				data = api
+			}
+			p := makeOpenAPI(t, data)
+			sum, err := artifacts.ReviewedDigest(p.Payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Delivery.Approved.Digest = sum
+			p.Delivery.Approved.Producer = tc.producer
+			p.Delivery.Proposed = p.Delivery.Approved
+			p.Delivery.WriteGranted = false
+			reg := new(isolatedRegistry)
+			got, err := Publish(t.Context(), reg, []Package{p})
+			if tc.valid {
+				if len(got) != 1 || got[0].Status != "pending" || len(reg.reads) != 1 || len(reg.writes) != 0 {
+					t.Fatalf("expected read-only plan: %+v, %v", got, err)
+				}
+			} else if err == nil || len(reg.reads)+len(reg.writes) != 0 {
+				t.Fatalf("invalid archive reached registry: %+v", got)
+			}
+		})
+	}
+}

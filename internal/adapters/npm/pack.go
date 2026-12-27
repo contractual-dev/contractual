@@ -20,6 +20,7 @@ import (
 
 	"github.com/contractual-dev/contractual/internal/artifacts"
 	"github.com/contractual-dev/contractual/internal/publication"
+	"github.com/contractual-dev/contractual/internal/registry"
 )
 
 // Package comes from an authorized Git revision, never a working directory.
@@ -41,23 +42,10 @@ func (p Package) files() (map[string]string, error) {
 		return nil, errors.New("reviewed payload mismatch")
 	}
 	var meta map[string]json.RawMessage
-	if json.Unmarshal([]byte(payload.Metadata), &meta) != nil {
+	if json.Unmarshal([]byte(payload.Metadata), &meta) != nil || meta == nil {
 		return nil, errors.New("invalid npm metadata")
 	}
-	var name, version string
-	if json.Unmarshal(meta["name"], &name) != nil || name != m.Package ||
-		json.Unmarshal(meta["version"], &version) != nil || version != m.Version {
-		return nil, errors.New("npm identity mismatch")
-	}
-	for key := range meta {
-		switch key {
-		case "name", "version", "description", "license", "homepage", "repository", "keywords", "author", "bugs":
-		default:
-			return nil, errors.New("unexpected npm metadata")
-		}
-	}
 	files := make(map[string]string)
-	docs := make(map[string]string)
 	seen := map[string]bool{"package.json": true, "contractual.json": true, "readme.md": true}
 	var inventory []map[string]any
 	for _, path := range slices.Sorted(maps.Keys(payload.Files)) {
@@ -68,16 +56,9 @@ func (p Package) files() (map[string]string, error) {
 		}
 		seen[key] = true
 		files[path] = f.Data
-		if f.Role == "documentation" {
-			docs[path] = path
-		}
 		inventory = append(inventory, map[string]any{
 			"path": path, "role": f.Role, "size": len(f.Data), "sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(f.Data))),
 		})
-	}
-	selected := artifacts.Select(artifacts.Source{Type: payload.Type, Entrypoint: payload.Entrypoint, Files: files, Mappings: docs})
-	if selected.Problem != "" || !maps.Equal(selected.Files, files) {
-		return nil, errors.New("incomplete or unexpected contract files")
 	}
 
 	marker := map[string]any{"formatVersion": "0.1.0", "type": payload.Type, "contract": payload.Name, "entrypoint": payload.Entrypoint}
@@ -103,6 +84,15 @@ func (p Package) files() (map[string]string, error) {
 		return nil, err
 	}
 	files["package.json"], files["contractual.json"], files["README.md"] = string(native), string(manifest), string(guide)
+	// Use the reader's acceptance criteria before touching the registry.
+	// A matching reviewed digest alone does not prove a complete reference
+	// closure, a supported OpenAPI root or a valid contract origin.
+	check := registry.Inspect(registry.Package{
+		Name: m.Package, Version: m.Version, Manifest: files["package.json"], Files: files,
+	})
+	if check.Status != "verified" || check.Digest != m.Digest {
+		return nil, fmt.Errorf("invalid npm artifact: %s", check.Problem)
+	}
 	return files, nil
 }
 
