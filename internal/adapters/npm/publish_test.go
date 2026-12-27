@@ -3,7 +3,6 @@
 package npm
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,10 +42,7 @@ func approved(t *testing.T, contract, version string) Package {
 }
 
 type isolatedRegistry struct {
-	stored        map[string][]byte
 	reads, writes []string
-	interrupt     string
-	blocked       bool
 	alter         func(*Download)
 }
 
@@ -54,34 +50,16 @@ func key(m publication.Member) string { return m.Package + "@" + m.Version }
 
 func (r *isolatedRegistry) Read(_ context.Context, m publication.Member) Download {
 	r.reads = append(r.reads, key(m))
-	v := Download{Registry: m.Registry, Package: m.Package, Version: m.Version}
-	if r.blocked {
-		return v
-	}
-	v.Status, v.Complete, v.ReadAuthorized = 404, true, true
-	if data, ok := r.stored[key(m)]; ok {
-		v.Status, v.Integrity, v.Archive = 200, archiveIntegrity(data), bytes.Clone(data)
-	}
+	v := Download{Registry: m.Registry, Package: m.Package, Version: m.Version, Status: 404, Complete: true, ReadAuthorized: true}
 	if r.alter != nil {
 		r.alter(&v)
 	}
 	return v
 }
 
-func (r *isolatedRegistry) Create(_ context.Context, m publication.Member, channel string, data []byte) error {
+func (r *isolatedRegistry) Create(_ context.Context, m publication.Member, _ string, _ []byte) error {
 	r.writes = append(r.writes, key(m))
-	if _, exists := r.stored[key(m)]; exists || channel != "" {
-		return errors.New("unexpected write")
-	}
-	if m.Contract == "orders-api" && r.interrupt != "" {
-		if r.interrupt == "after" {
-			r.stored[key(m)] = bytes.Clone(data)
-		}
-		r.blocked = true
-		return context.DeadlineExceeded
-	}
-	r.stored[key(m)] = bytes.Clone(data)
-	return nil
+	return errors.New("unexpected write")
 }
 
 // Both interruptions look identical to the first publisher. Only the
@@ -94,24 +72,33 @@ func TestRecoverPartialGroup(t *testing.T) {
 		t.Run(fault, func(t *testing.T) {
 			temp := t.TempDir()
 			t.Setenv("TMPDIR", temp)
-			group := []Package{approved(t, "payments-api", "3.0.0"), approved(t, "orders-api", "1.8.3")}
+			f := fixture(t, fault)
+			approval := func() []Package {
+				packages := []Package{approved(t, "payments-api", "3.0.0"), approved(t, "orders-api", "1.8.3")}
+				for i := range packages {
+					d := &packages[i].Delivery
+					d.Approved.Registry, d.Proposed.Registry = f.URL, f.URL
+				}
+				return packages
+			}
+			group := approval()
 			p, o := key(group[0].Delivery.Approved), key(group[1].Delivery.Approved)
-			first := &isolatedRegistry{stored: make(map[string][]byte), interrupt: fault}
+			first := &loopback{server: f.Server}
 			partial, err := Publish(t.Context(), first, group)
 			if err == nil || len(partial) != 2 || !partial[0].Uploaded || !partial[0].Verified ||
 				!partial[1].Attempted || partial[1].Uploaded || partial[1].Verified || partial[1].Status != "unresolved" ||
-				!slices.Equal(first.writes, []string{p, o}) || !slices.Equal(first.reads, []string{p, p, o, o}) {
-				t.Fatalf("first delivery: %+v, %v, %v, %v", partial, err, first.writes, first.reads)
+				!slices.Equal(first.reads, []string{p, p, o, o}) {
+				t.Fatalf("first delivery: %+v, %v, %v", partial, err, first.reads)
 			}
-			if (first.stored[o] != nil) != (fault == "after") {
+			if (f.inspect(t, []string{p, o}, o) != nil) != (fault == "after") {
 				t.Fatal("wrong simulated registry state")
 			}
-			checkStored(t, first.stored[p], group[0])
+			checkStored(t, f.inspect(t, nil, p), group[0])
 			// Throw away the clients, plans and reports. Preserve only the
 			// registry and rebuild both approved packages on each retry.
 			for attempt := 1; attempt <= 2; attempt++ {
-				reg := &isolatedRegistry{stored: first.stored}
-				retry := []Package{approved(t, "payments-api", "3.0.0"), approved(t, "orders-api", "1.8.3")}
+				reg := &loopback{server: f.Server}
+				retry := approval()
 				got, err := Publish(t.Context(), reg, retry)
 				var writes []string
 				reads := []string{p, o}
@@ -120,10 +107,10 @@ func TestRecoverPartialGroup(t *testing.T) {
 					reads = append(reads, o)
 				}
 				if err != nil || len(got) != 2 || !got[0].Verified || !got[1].Verified || got[0].Attempted ||
-					got[1].Uploaded != (len(writes) == 1) || !slices.Equal(reg.writes, writes) || !slices.Equal(reg.reads, reads) {
-					t.Fatalf("retry %d: %+v, %v, %v, %v", attempt, got, err, reg.writes, reg.reads)
+					got[1].Uploaded != (len(writes) == 1) || !slices.Equal(reg.reads, reads) {
+					t.Fatalf("retry %d: %+v, %v, %v", attempt, got, err, reg.reads)
 				}
-				checkStored(t, reg.stored[o], group[1])
+				checkStored(t, f.inspect(t, writes, o), group[1])
 			}
 			if entries, err := os.ReadDir(temp); err != nil || len(entries) != 0 {
 				t.Fatalf("staging left behind: %v, %v", entries, err)
@@ -195,5 +182,21 @@ func TestGroupValidationBeforeIO(t *testing.T) {
 				t.Fatal("started delivery with invalid approval")
 			}
 		})
+	}
+}
+
+func TestMissingNpmAndNoWritePermission(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	p := approved(t, "payments-api", "3.0.0")
+	for _, tc := range []struct {
+		write  bool
+		status string
+	}{{false, "pending"}, {true, "npm-unavailable"}} {
+		reg := new(isolatedRegistry)
+		p.Delivery.WriteGranted = tc.write
+		receipts, err := Publish(t.Context(), reg, []Package{p})
+		if err == nil || len(receipts) != 1 || receipts[0].Status != tc.status || receipts[0].Attempted || len(reg.writes) != 0 {
+			t.Fatalf("unsafe publish with missing prerequisites: %+v, %v", receipts, err)
+		}
 	}
 }

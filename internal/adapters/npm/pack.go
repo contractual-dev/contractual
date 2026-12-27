@@ -111,6 +111,13 @@ func integrity(data []byte) string {
 	return "sha512-" + base64.StdEncoding.EncodeToString(sum[:])
 }
 
+func npmEnvironment(home string) []string {
+	return []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "npm_config_cache=" + filepath.Join(home, "cache"),
+		"npm_config_globalconfig=" + filepath.Join(home, "globalrc"), "npm_config_userconfig=" + filepath.Join(home, "userrc"),
+	}
+}
+
 // pack runs only the native packer, offline, with a private home and an
 // allowlisted environment. Its output is never trusted as the file inventory.
 func pack(ctx context.Context, files map[string]string) ([]byte, error) {
@@ -136,9 +143,10 @@ func pack(ctx context.Context, files map[string]string) ([]byte, error) {
 	if err := root.Mkdir("out", 0700); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "npm", "pack", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--pack-destination", filepath.Join(tmp, "out"))
+	cmd := exec.CommandContext(ctx, "npm", "pack", "--offline", "--ignore-scripts",
+		"--no-audit", "--no-fund", "--no-update-notifier", "--pack-destination", filepath.Join(tmp, "out"))
 	cmd.Dir = filepath.Join(tmp, "stage")
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "npm_config_cache=" + filepath.Join(tmp, "cache")}
+	cmd.Env = npmEnvironment(tmp)
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("npm pack failed: %w", err)
 	}

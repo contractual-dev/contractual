@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os/exec"
 
 	"github.com/contractual-dev/contractual/internal/publication"
 )
@@ -48,10 +49,10 @@ func Publish(ctx context.Context, reg Registry, group []Package) ([]Receipt, err
 	for i, p := range group {
 		d := p.Delivery
 		if d.Commit != group[0].Delivery.Commit || d.ReleaseID != group[0].Delivery.ReleaseID ||
-			d.Approved.Producer != group[0].Delivery.Approved.Producer || seen[d.Approved.Package] {
+			d.Approved.Producer != group[0].Delivery.Approved.Producer || seen[d.Approved.Package] || seen[d.Approved.Contract] {
 			return nil, errors.New("inconsistent delivery group")
 		}
-		seen[d.Approved.Package] = true
+		seen[d.Approved.Package], seen[d.Approved.Contract] = true, true
 		var err error
 		files[i], err = p.files()
 		if err != nil {
@@ -84,6 +85,9 @@ func deliver(ctx context.Context, reg Registry, d publication.Delivery, files ma
 	tgz, err := pack(ctx, files)
 	if err != nil || ctx.Err() != nil {
 		result.Status = "pack-failed"
+		if errors.Is(err, exec.ErrNotFound) {
+			result.Status = "npm-unavailable"
+		}
 		return result
 	}
 	result.Attempted = true

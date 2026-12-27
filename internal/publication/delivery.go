@@ -65,7 +65,7 @@ func validRegistry(raw string) bool {
 func validMember(m Member) bool {
 	_, err := semver.StrictNewVersion(m.Version)
 	return err == nil && !strings.Contains(m.Version, "+") &&
-		strings.TrimSpace(m.Producer) != "" && contract.MatchString(m.Contract) &&
+		strings.TrimSpace(m.Producer) != "" && !strings.ContainsAny(m.Producer, "@?#\r\n") && contract.MatchString(m.Contract) &&
 		scopedName.MatchString(m.Package) && digest.MatchString(m.Digest) && validRegistry(m.Registry)
 }
 

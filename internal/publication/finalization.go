@@ -41,7 +41,7 @@ func Reconcile(in Finalization) Work {
 		if m.Package == "" && m.Registry == "" {
 			continue
 		}
-		if !validMember(m) || seen[m.Package] || r.Private {
+		if !validMember(m) || seen[m.Package] || r.Private || m.Producer != in.Results[0].Member.Producer {
 			return Work{Status: "blocked"}
 		}
 		seen[m.Package] = true
@@ -59,11 +59,17 @@ func Reconcile(in Finalization) Work {
 			out.Attachments[m.Package] = bytes.Clone(r.Archive)
 		}
 	}
+	if len(out.Pending) != 0 {
+		out.AudienceNotes = "Registry delivery is incomplete."
+	}
 	if !in.GitHubEnabled {
 		return out
 	}
 	switch in.Event {
 	case "":
+		if in.ReleaseURL == "" {
+			out.Status, out.Required = "incomplete", "announce"
+		}
 	case "announcement-failed":
 		out.Status, out.Required = "incomplete", "announce"
 	case "notes-failed":
