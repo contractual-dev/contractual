@@ -122,6 +122,24 @@ func (o Observation) Channel(version string) (string, error) {
 	return "latest", nil
 }
 
+// RequireChannel checks the reviewed route, not a workspace assertion. Only
+// stable default promotion requires provider support. An immutable historical
+// upload and a beta on an established channel never write latest.
+func (c *Client) RequireChannel(ctx context.Context, name, tag string) error {
+	if tag != "latest" {
+		return nil
+	}
+	if !registry.ValidateName(name) || c.base.Hostname() == "npm.pkg.github.com" {
+		return errors.New("unsupported default channel provider")
+	}
+	url := c.Endpoint() + "-/contractual/v1/latest/" + strings.Replace(name, "/", "%2f", 1)
+	body, err := c.get(ctx, url, 4096)
+	if err != nil || string(body) != "contractual-monotonic-latest/v1\n"+c.Endpoint()+"\n"+name+"\n" {
+		return errors.New("unsafe latest promotion: registry lacks a verified monotonic default channel for this package")
+	}
+	return nil
+}
+
 // Submit calls native npm with an already verified archive. Rebuild a private,
 // single-destination user config instead of letting project files or a changed
 // scope mapping redirect an upload. npm handles the immutable version write.
@@ -136,6 +154,9 @@ func (c *Client) Submit(ctx context.Context, name, version, tag string, data []b
 	}
 	if c.base.Hostname() == "npm.pkg.github.com" {
 		return errors.New("use the verified GitHub Packages publication Action")
+	}
+	if err := c.RequireChannel(ctx, name, tag); err != nil {
+		return err
 	}
 	dir, err := os.MkdirTemp("", "contractual-upload-")
 	if err != nil {

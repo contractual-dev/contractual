@@ -28,12 +28,13 @@ for the [domain decision tests](../internal/ACCEPTANCE.md).
 | Compatibility | 4 | Request and response type direction |
 | Project status | 15 | Offline workspace discovery and setup |
 | Review | 63 | Local changes, proposals, history and CLI reports |
-| Registry | 40 | Disposable Verdaccio, consumer installs, conflicts and retries |
+| Registry | 41 | Disposable Verdaccio, consumer installs, conflicts and retries |
 | [Action W1–W8](https://github.com/contractual-dev/action/tree/next/tests/acceptance) | 55 | GitHub behavior under controlled observations in the Action repository |
 
 These are inventory counts, independent of pass rates. Hosted GitHub events,
 permissions and package access require a separate run in a repository with
 approved contracts. The registry tests measure the observed provider only.
-A delayed update to a mutable tag can regress the default version on a
-provider that accepts stale writes. Always inspect the recorded channel
-history, including intermediate values.
+The stable publication cases use the [Verdaccio guard](../adapters/verdaccio/README.md).
+N5 also tests stock Verdaccio, where the CLI must refuse unsafe promotion.
+The guard lives in the registry process. The independent recorder still
+captures every intermediate default, including delayed writes.

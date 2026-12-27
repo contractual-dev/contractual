@@ -315,6 +315,9 @@ func reconcilePackage(ctx context.Context, item npm.Package, write bool) (releas
 			return report, err
 		}
 		if !write {
+			if err := client.RequireChannel(ctx, m.Package, tag); err != nil {
+				return report, err
+			}
 			report["status"] = "pending"
 			return report, nil
 		}

@@ -15,7 +15,7 @@ import {
   seed,
   sha,
 } from './packages.js';
-import { accepted, archiveRead, uploads, writes, type Actor, type Hit } from './verdaccio.js';
+import { Registry, accepted, archiveRead, uploads, writes, type Actor, type Hit } from './verdaccio.js';
 
 function gate(lab: Lab) {
   let resume!: () => void;
@@ -262,7 +262,7 @@ Feature(base, 'acceptance/features/release-channels.feature', ({ test, Scenario,
     ...Scenario('A beta remains available only by explicit choice'),
     async ({ Given, When, Then, And, lab }) => {
       await Given('Payments 3.1.0 is the stable default', async () => {
-        await lab.start();
+        await lab.start(await Registry.start(lab.root, 'stock'));
         await seed(lab.registry, '3.1.0');
         await checkDefault(lab);
       });
@@ -291,7 +291,7 @@ Feature(base, 'acceptance/features/release-channels.feature', ({ test, Scenario,
     ...Scenario('The registry has no demonstrated protection for a first beta'),
     async ({ Given, And, When, Then, lab }) => {
       await Given('the first approved Payments version is 1.0.0-beta.0', async () => {
-        await lab.start();
+        await lab.start(await Registry.start(lab.root, 'stock'));
         lab.approve({ [payments]: '1.0.0-beta.0' });
       });
       await And(
@@ -310,6 +310,40 @@ Feature(base, 'acceptance/features/release-channels.feature', ({ test, Scenario,
         );
         expect(writes(lab.requests)).toHaveLength(0);
         await absent(lab, payments, '1.0.0-beta.0');
+      });
+    }
+  );
+
+  test(
+    ...Scenario('A registry without a monotonic latest policy cannot promote a stable version'),
+    async ({ Given, And, When, Then, lab }) => {
+      await Given('stock Verdaccio serves Payments 3.1.0 as the default', async () => {
+        await lab.start(await Registry.start(lab.root, 'stock'));
+        await seed(lab.registry, '3.1.0');
+        await checkDefault(lab);
+      });
+      await And('a new approval selects Payments 3.2.0', () => {
+        lab.approve({ [payments]: '3.2.0' });
+      });
+      await When('I plan and attempt this stable publication', async () => {
+        await lab.command(lab.producer, lab.reader, 'release', 'plan', lab.r1.id);
+        await lab.publish();
+      });
+      await Then('both commands report the missing channel protection', () => {
+        expect(lab.attempts).toHaveLength(2);
+        for (const attempt of lab.attempts) {
+          failure(attempt.result, /unsafe latest promotion/i);
+          expect(
+            attempt.hits.some((h) => h.path === '/-/contractual/v1/latest/' + scoped())
+          ).toBe(true);
+        }
+      });
+      await And('neither command submits an upload or a tag change', async () => {
+        expect(writes(lab.attempts.flatMap((a) => a.hits))).toEqual([]);
+        await absent(lab, payments, '3.2.0');
+      });
+      await And('a clean consumer still installs Payments 3.1.0', async () => {
+        await checkDefault(lab);
       });
     }
   );

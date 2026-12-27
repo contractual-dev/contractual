@@ -44,3 +44,12 @@ Feature: Protect consumers when publishers overlap
     And this registry has no evidence that default installs exclude it and beta installs select it
     When I attempt to publish that first version
     Then publication is blocked before any upload or channel change
+
+  @N5
+  Scenario: A registry without a monotonic latest policy cannot promote a stable version
+    Given stock Verdaccio serves Payments 3.1.0 as the default
+    And a new approval selects Payments 3.2.0
+    When I plan and attempt this stable publication
+    Then both commands report the missing channel protection
+    And neither command submits an upload or a tag change
+    And a clean consumer still installs Payments 3.1.0

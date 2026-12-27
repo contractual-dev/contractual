@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { join, dirname } from 'node:path';
@@ -118,10 +118,10 @@ export class Registry {
   after?: (hit: Hit, body: Buffer) => Promise<'drop' | Buffer | void>;
   observer?: (hit: Hit) => void;
 
-  static async start(root: string) {
+  static async start(root: string, provider: 'guarded' | 'stock' = 'guarded') {
     const registry = new Registry(root);
     try {
-      await registry.start();
+      await registry.start(provider === 'guarded');
       return registry;
     } catch (error) {
       await registry.close();
@@ -129,7 +129,7 @@ export class Registry {
     }
   }
 
-  private async start() {
+  private async start(guarded: boolean) {
     this.server.on('connect', (request, socket) => {
       this.external.push((request.url ?? '').split(':')[0]);
       socket.destroy();
@@ -138,7 +138,23 @@ export class Registry {
       this.server.once('error', reject).listen(0, '127.0.0.1', resolve)
     );
     const conf = mkdtempSync(join(this.root, 'conf-'));
+    // Install the deployable provider guard in the registry process. It
+    // cannot see the recorder, actor schedule or the held HTTP request.
+    if (guarded) {
+      const plugin = join(conf, 'plugins', 'verdaccio-contractual');
+      mkdirSync(plugin, { recursive: true, mode: 0o755 });
+      for (const file of ['package.json', 'index.js']) {
+        copyFileSync(
+          new URL('../../adapters/verdaccio/verdaccio-contractual/' + file, import.meta.url),
+          join(plugin, file)
+        );
+      }
+    }
     const config = {
+      ...(guarded && {
+        plugins: './plugins',
+        middlewares: { contractual: { scope: '@acme', endpoint: this.url } },
+      }),
       storage: '/verdaccio/storage',
       uplinks: {},
       web: { enabled: false },
