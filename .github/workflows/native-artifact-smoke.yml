@@ -108,7 +108,9 @@ jobs:
             os: windows
             arch: arm64
             extension: zip
-    runs-on: ${{ matrix.runner }}
+    # Only retry the Apple Silicon PR job on another runner image.
+    # First attempts and release workflows retain the original matrix.
+    runs-on: ${{ github.event_name == 'pull_request' && github.run_attempt > 1 && matrix.runner == 'macos-15' && 'macos-26' || matrix.runner }}
     steps:
       - uses: actions/download-artifact@v8
         with:
