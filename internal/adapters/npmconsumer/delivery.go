@@ -94,7 +94,31 @@ func (c *Client) Observe(ctx context.Context, name, version string) (Observation
 		return out, nil
 	}
 	out.Package, out.Archive, err = c.fetchVersion(ctx, registry.Request{Name: name, Selector: version}, version, record)
+	if err == nil && c.base.Hostname() != "npm.pkg.github.com" {
+		// A registry may persist immutable bytes before its separate tag
+		// update fails. Recheck on every retry, even for existing versions.
+		err = verifyStableDefault(name, version, out.Latest, meta.Versions[out.Latest])
+	}
 	return out, err
+}
+
+func verifyStableDefault(name, target, latest string, record json.RawMessage) error {
+	wanted, err := semver.StrictNewVersion(target)
+	if err != nil {
+		return errors.New("invalid delivery target")
+	}
+	// Explicit beta delivery is independent of stable promotion.
+	if wanted.Prerelease() != "" {
+		return nil
+	}
+	current, err := semver.StrictNewVersion(latest)
+	var actual struct{ Name, Version string }
+	if err != nil || current.Prerelease() != "" || current.Metadata() != "" ||
+		current.LessThan(wanted) || json.Unmarshal(record, &actual) != nil ||
+		actual.Name != name || actual.Version != latest {
+		return errors.New("incomplete delivery: latest must identify this stable version or a newer stable version")
+	}
+	return nil
 }
 
 // Channel rejects first betas and never moves an observed default backwards.

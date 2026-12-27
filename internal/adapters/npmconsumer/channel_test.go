@@ -63,3 +63,27 @@ func TestDefaultTagRequiresAnExactProviderCapability(t *testing.T) {
 		})
 	}
 }
+
+func TestStableReadbackRequiresPublishedDefaultAtOrAboveTarget(t *testing.T) {
+	const name = "@team/orders-api"
+	for _, tc := range []struct {
+		label, target, latest, record string
+		ok                            bool
+	}{
+		{"same", "3.1.0", "3.1.0", `{"name":"@team/orders-api","version":"3.1.0"}`, true},
+		{"advanced", "3.1.0", "3.10.0", `{"name":"@team/orders-api","version":"3.10.0"}`, true},
+		{"stale tag after upload", "3.1.0", "3.0.0", `{"name":"@team/orders-api","version":"3.0.0"}`, false},
+		{"missing tag", "3.1.0", "", "", false},
+		{"dangling default", "3.1.0", "3.2.0", "", false},
+		{"wrong package", "3.1.0", "3.1.0", `{"name":"@team/other","version":"3.1.0"}`, false},
+		{"mismatch", "3.1.0", "3.2.0", `{"name":"@team/orders-api","version":"3.1.0"}`, false},
+		{"prerelease default", "3.1.0", "4.0.0-beta.1", `{"name":"@team/orders-api","version":"4.0.0-beta.1"}`, false},
+		{"independent beta", "4.0.0-beta.1", "3.1.0", `{"name":"@team/orders-api","version":"3.1.0"}`, true},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			if err := verifyStableDefault(name, tc.target, tc.latest, []byte(tc.record)); (err == nil) != tc.ok {
+				t.Fatalf("expected success=%v, got %v", tc.ok, err)
+			}
+		})
+	}
+}

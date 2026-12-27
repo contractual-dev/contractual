@@ -48,7 +48,7 @@ module.exports = function contractual({ endpoint, scope }) {
       const update = local?._updatePackage;
       const remove = local?.removePackage;
       if (typeof update !== 'function' || typeof remove !== 'function' ||
-          Object.keys(storage.uplinks || {}).length || Object.keys(storage.config.store || {}).length ||
+          storage.filters?.length || Object.keys(storage.uplinks || {}).length || Object.keys(storage.config.store || {}).length ||
           typeof scope !== 'string' || !/^@[a-z0-9][a-z0-9._-]*$/.test(scope) || typeof endpoint !== 'string' ||
           new URL(endpoint).href !== endpoint || !endpoint.endsWith('/') ||
           !/^https?:\/\/[^?#@\s]+\/$/.test(endpoint)) {

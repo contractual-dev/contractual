@@ -8,7 +8,7 @@ upload cannot stop an already queued request from arriving later.
 ## Supported deployment
 
 The integration targets **Verdaccio 6.10.3 with the built-in local filesystem
-store, a single server, no uplinks and one protected scope**. It depends on
+store, a single server, no uplinks or metadata filters and one protected scope**. It depends on
 the private `LocalStorage._updatePackage` hook of this exact version. Pin the
 server version and requalify the delayed-write test before upgrades. Disable
 unpublish, disallow direct storage edits and route every writer to the same
@@ -69,7 +69,10 @@ default in the same write as the version, preventing an implicit default.
 An older immutable version can still be stored. Verdaccio writes versions
 and tags separately, so a tag conflict may follow a successful archive
 upload. Contractual checks the exact published version and its contents on
-readback. It never treats a tag conflict alone as proof of delivery.
+readback. For stable delivery it also requires a published stable default at
+least as new as the requested version. A stale or missing default keeps the
+delivery incomplete on retry without uploading the same version a second time.
+The version-specific GitHub Packages workflow has a separate readback policy.
 
 The guarantee applies to stable SemVer triples in the protected scope.
 It does not coordinate multiple servers, shared stores, migrations, or
