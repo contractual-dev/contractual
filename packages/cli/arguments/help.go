@@ -26,6 +26,7 @@ Commands:
   changeset           Create changeset from detected changes
   version [options]   Consume changesets and bump versions
   pre                 Manage pre-release versions
+  registry            Inspect or compare verified npm contracts
   status              Show current versions and pending changesets
   help [command]      display help for command
 `,
@@ -191,6 +192,39 @@ Show pre-release status
 
 Options:
   -h, --help  display help for command
+`,
+	"registry": `Usage: contractual registry [command]
+
+Commands:
+  diff               Compare two exact contract versions
+  inspect            Inspect an npm contract without installing it
+  list               Report npm inventory coverage
+  -h, --help         display help for command
+`,
+	"registry diff": `Usage: contractual registry diff @scope/package --from <version> --to <version>
+
+Compare two exact versions without a producer checkout
+
+Options:
+  --format <format>  Output format: text or json (default: "text")
+  -h, --help         display help for command
+`,
+	"registry inspect": `Usage: contractual registry inspect @scope/package@<version-or-range>
+
+Read a contract using npm's configured registry and user credentials
+
+Options:
+  --locked           Read @scope/package from package-lock.json instead
+  --format <format>  Output format: text or json (default: "text")
+  -h, --help         display help for command
+`,
+	"registry list": `Usage: contractual registry list [options]
+
+Report inventory coverage. Generic npm does not expose a complete catalog.
+
+Options:
+  --format <format>  Output format: text or json (default: "text")
+  -h, --help         display help for command
 `,
 	"status": `Usage: contractual status [options]
 

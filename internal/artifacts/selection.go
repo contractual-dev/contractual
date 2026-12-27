@@ -187,7 +187,11 @@ func (s *selector) selectFiles() bool {
 // Select resolves the document closure entirely in memory. A URI identifies
 // a supplied document. It never grants permission to download one.
 func Select(in Source) Selection {
-	s := selector{
+	return selectSource(in).out
+}
+
+func selectSource(in Source) *selector {
+	s := &selector{
 		Source: in,
 		ids:    make(map[string]string),
 		docs:   make(map[string]any),
@@ -196,7 +200,7 @@ func Select(in Source) Selection {
 	if !s.selectFiles() {
 		s.out.Files, s.out.Resolved = nil, nil
 	}
-	return s.out
+	return s
 }
 
 func (s *selector) visit(name, role, location, raw string, chain []string) bool {
@@ -309,33 +313,38 @@ func (s *selector) resolve(file, raw string, base *url.URL) string {
 // hasPointer checks a URI-decoded JSON Pointer in the selected document.
 // Plain-name anchors need their own index and currently fail closed.
 func hasPointer(doc any, fragment string) bool {
+	_, ok := lookupPointer(doc, fragment)
+	return ok
+}
+
+func lookupPointer(doc any, fragment string) (any, bool) {
 	if fragment == "" {
-		return true
+		return doc, true
 	}
 	parts, ok := strings.CutPrefix(fragment, "/")
 	if !ok {
-		return false
+		return nil, false
 	}
 	for _, part := range strings.Split(parts, "/") {
 		key := strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
 		if strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1") != part {
-			return false
+			return nil, false
 		}
 		switch v := doc.(type) {
 		case *core.Object:
 			doc, ok = v.Lookup(key)
 			if !ok {
-				return false
+				return nil, false
 			}
 		case []any:
 			i, err := strconv.Atoi(key)
 			if err != nil || i < 0 || i >= len(v) || strconv.Itoa(i) != key {
-				return false
+				return nil, false
 			}
 			doc = v[i]
 		default:
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return doc, true
 }

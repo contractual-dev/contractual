@@ -71,7 +71,7 @@ var setupFlags = []flagSpec{
 var commands = map[string]commandSpec{
 	"": {
 		flags:    []flagSpec{{name: "version", short: "V"}},
-		children: []string{"init", "project", "contract", "lint", "diff", "breaking", "changeset", "version", "pre", "status"},
+		children: []string{"init", "project", "contract", "lint", "diff", "breaking", "changeset", "version", "pre", "registry", "status"},
 	},
 	"init": {flags: []flagSpec{
 		{name: "initial-version", short: "V", argument: "version"},
@@ -95,13 +95,17 @@ var commands = map[string]commandSpec{
 	"breaking": {flags: []flagSpec{
 		contractFlag, formatFlag, {name: "fail-on", argument: "level", defaultValue: "breaking"},
 	}},
-	"changeset":  {},
-	"version":    {flags: []flagSpec{yesFlag, {name: "dry-run"}, jsonFlag, {name: "no-sync-version"}}},
-	"pre":        {children: []string{"enter", "exit", "status"}},
-	"pre enter":  {required: "tag"},
-	"pre exit":   {},
-	"pre status": {},
-	"status":     {},
+	"changeset":        {},
+	"version":          {flags: []flagSpec{yesFlag, {name: "dry-run"}, jsonFlag, {name: "no-sync-version"}}},
+	"pre":              {children: []string{"enter", "exit", "status"}},
+	"pre enter":        {required: "tag"},
+	"pre exit":         {},
+	"pre status":       {},
+	"registry":         {children: []string{"diff", "inspect", "list"}},
+	"registry diff":    {flags: []flagSpec{formatFlag, {name: "from", argument: "version"}, {name: "to", argument: "version"}}},
+	"registry inspect": {flags: []flagSpec{formatFlag, {name: "locked"}}},
+	"registry list":    {flags: []flagSpec{formatFlag}},
+	"status":           {},
 }
 
 // Parse resolves a command and its options without performing any I/O or
