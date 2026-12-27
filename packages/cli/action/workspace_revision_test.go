@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,7 @@ components:
 	put(t, root, record, `{"producer":"org/demo","words":"blue-calm-river","contracts":[{"name":"payments","version":"2.4.0"}]}`)
 	const historical = ".contractual/changesets/archive.md"
 	put(t, root, historical, "---\nformer: patch\n---\nHistorical queue entry.\n")
+	put(t, root, "contractual.yaml", "services: [{name: old-client, consumes: [payments]}]\n")
 	payments := commit("approve Payments")
 	if err := os.Remove(filepath.Join(root, historical)); err != nil {
 		t.Fatal(err)
@@ -81,6 +83,7 @@ components:
 	orders := commit("approve Orders")
 	put(t, root, api, prefix+endpoints)
 	put(t, root, ".contractual/changesets/older.md", "---\npayments: major\n---\nRemove retired route.\n")
+	put(t, root, "contractual.yaml", "services: [{name: existing, consumes: [payments]}]\n")
 	base := commit("target removes retired route")
 
 	git("switch", "-qc", "feature")
@@ -89,6 +92,13 @@ components:
 	put(t, root, api, wide)
 	const intent = ".contractual/changesets/feature.md"
 	put(t, root, intent, "---\npayments: major\n---\nWiden shared response and add refunds.\n")
+	const services = `services:
+  - {name: storefront, consumes: [payments]}
+  - {name: unrelated, consumes: [orders, '@vendor/payments']}
+  - {name: billing, provides: [payments]}
+  - {name: checkout, consumes: [payments]}
+`
+	put(t, root, "contractual.yaml", services)
 	head := commit("widen response")
 	read := func(producer string) revisionResult {
 		t.Helper()
@@ -116,9 +126,27 @@ components:
 		return result
 	}
 	put(t, root, api, fixed) // A dirty worktree must not suppress a committed break.
+	put(t, root, "contractual.yaml", "services: []\n")
 	broken := read("org/demo")
+	put(t, root, "contractual.yaml", services)
 	if len(broken.Errors) != 0 || broken.PR == nil || broken.Cumulative == nil {
 		t.Fatalf("missing evidence: %+v", broken)
+	}
+	// Declared consumers are revision-specific even if the PR drops a
+	// declaration, the worktree is dirty or a package has the same suffix.
+	for _, scope := range []struct {
+		impact map[string]declaredImpact
+		before string
+	}{
+		{broken.PR.DeclaredImpact, "existing"},
+		{broken.Cumulative.DeclaredImpact, "old-client"},
+	} {
+		row := scope.impact["payments"]
+		if len(scope.impact) != 1 || !slices.Equal(row.Before.Consumers, []string{scope.before}) ||
+			!slices.Equal(row.After.Providers, []string{"billing"}) ||
+			!slices.Equal(row.After.Consumers, []string{"checkout", "storefront"}) {
+			t.Fatalf("incorrect declared impact: %+v", scope.impact)
+		}
 	}
 	baselines := broken.Cumulative.Baselines
 	if baselines["payments"].SHA != payments || baselines["orders"].SHA != orders {
@@ -163,6 +191,12 @@ components:
 	invalid := read("org/demo")
 	if invalid.Decisions != nil || len(invalid.Errors) != 1 || invalid.Errors[0].Code != "unknown-contract" {
 		t.Fatalf("accepted an unknown changeset member: %+v", invalid)
+	}
+	put(t, root, "contractual.yaml", "services: [{name: checkout, consumes: [missing]}]\n")
+	head = commit("declare an unknown local dependency")
+	missing := read("org/demo")
+	if missing.PR != nil || missing.Cumulative != nil || len(missing.Errors) != 1 || missing.Errors[0].Code != "workspace-unavailable" {
+		t.Fatalf("invalid declarations produced impact evidence: %+v", missing)
 	}
 	for _, f := range covered.Findings {
 		if f.Scope == "cumulative" && f.Category == "path-removed" && f.Before != nil && f.Before.SHA == payments && f.Before.Line == 4 && f.After == nil {

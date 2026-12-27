@@ -32,9 +32,10 @@ type revisions struct {
 }
 
 type comparison struct {
-	From    string                        `json:"from"`
-	To      string                        `json:"to"`
-	Results types.Array[types.DiffResult] `json:"results"`
+	From           string                        `json:"from"`
+	To             string                        `json:"to"`
+	Results        types.Array[types.DiffResult] `json:"results"`
+	DeclaredImpact map[string]declaredImpact     `json:"declaredImpact,omitempty"`
 }
 
 type diagnostic struct {
