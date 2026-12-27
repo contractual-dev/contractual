@@ -125,7 +125,7 @@ func integrity(data []byte) string {
 
 func npmEnvironment(home string) []string {
 	return []string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "npm_config_cache=" + filepath.Join(home, "cache"),
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + home, "NODE_DISABLE_COMPILE_CACHE=1", "npm_config_cache=" + filepath.Join(home, "cache"),
 		"npm_config_globalconfig=" + filepath.Join(home, "globalrc"), "npm_config_userconfig=" + filepath.Join(home, "userrc"),
 	}
 }

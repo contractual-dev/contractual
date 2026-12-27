@@ -127,7 +127,7 @@ func (c *Client) Submit(ctx context.Context, name, version, tag string, data []b
 	}
 	cmd := exec.CommandContext(ctx, "npm", "publish", file, "--access=restricted", "--tag", tag, "--registry", c.Endpoint(), "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--fetch-retries=0", "--no-provenance")
 	cmd.Dir = dir
-	cmd.Env = append(npm.LocalToolEnv(), "HOME="+dir, "npm_config_userconfig="+configPath, "npm_config_globalconfig="+filepath.Join(dir, "global.npmrc"))
+	cmd.Env = append(npm.LocalToolEnv(), "HOME="+dir, "TMPDIR="+dir, "NODE_DISABLE_COMPILE_CACHE=1", "npm_config_userconfig="+configPath, "npm_config_globalconfig="+filepath.Join(dir, "global.npmrc"))
 	for _, key := range []string{"cache", "fetch_timeout", "noproxy"} {
 		if value := config(key); value != "" {
 			cmd.Env = append(cmd.Env, "npm_config_"+key+"="+value)

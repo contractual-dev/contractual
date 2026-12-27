@@ -78,7 +78,7 @@ func LintWorkspace(dir, name string) ([]types.LintResult, error) {
 		if c.Type == "openapi" {
 			result, err = openapi.LintWorkspace(dir, filename)
 		} else {
-			result, err = jsonschema.LintJsonSchema(filename, nil)
+			result, err = jsonschema.LintWorkspace(filename)
 		}
 		if err != nil {
 			return nil, err
