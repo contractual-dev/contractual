@@ -64,17 +64,25 @@ func Compare(old, next Package) Comparison {
 	if errA != nil || errB != nil {
 		return Comparison{Reason: "unknown-analysis"}
 	}
+	return CompareDocuments(a.Type, left, right)
+}
+
+// CompareDocuments applies the same directional policy to two resolved
+// documents regardless of whether they originated in Git or a registry.
+func CompareDocuments(kind string, left, right any) Comparison {
 	var result types.DiffResult
 	var before, after *core.Object
-	if a.Type == "openapi" {
+	if kind == "openapi" {
 		before, _ = core.AsObject(left)
 		after, _ = core.AsObject(right)
 		if before == nil || after == nil {
 			return Comparison{Reason: "unknown-analysis"}
 		}
 		result = openapi.DiffOpenAPIObjects(before, after)
-	} else {
+	} else if kind == "json-schema" && left != nil && right != nil {
 		result = jsonschema.DiffJSONSchemaObjects(left, right)
+	} else {
+		return Comparison{Reason: "unknown-analysis"}
 	}
 	if result.Summary.Unknown > 0 {
 		return Comparison{Reason: "unknown-analysis"}
