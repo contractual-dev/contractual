@@ -3,7 +3,7 @@ import process from 'process';
 
 export default defineConfig({
   test: {
-    include: ['packages/**/*.test.ts', 'packages/**/*.spec.ts'],
+    include: ['packages/**/*.test.ts', 'packages/**/*.spec.ts', 'acceptance/support/*.test.ts'],
     reporters: ['default', 'junit'],
     outputFile: {
       junit:

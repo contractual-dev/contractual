@@ -13,6 +13,7 @@ import {
 import { join, relative } from 'node:path';
 import { expect, test as base, type TestInfo } from '@playwright/test';
 import { createTempRepo } from './helpers.js';
+import { deniedProbe, unexpectedCalls } from './trace.js';
 
 export { expect };
 
@@ -71,7 +72,7 @@ function verifyMonitor(tracer: string) {
     { encoding: 'utf8', timeout: 15_000, env: { LC_ALL: 'C' } }
   );
   if (probe.error) throw probe.error;
-  if (probe.status !== 0 || !/socket\(AF_INET,.*ENETUNREACH.*INJECTED/.test(probe.stderr))
+  if (probe.status !== 0 || !deniedProbe(probe.stderr))
     throw new Error('Network monitor failed its socket denial control: ' + probe.stderr);
   testedTracer = tracer;
 }
@@ -251,11 +252,7 @@ export class Project {
   expectOffline(count: number) {
     expect(this.checks).toHaveLength(count);
     for (const { trace } of this.checks) {
-      expect(
-        trace.filter(
-          (line) => !/^\s*\d*\s*(?:(?:execve|gettid)\(|<\.\.\. (?:execve|gettid) resumed>)/.test(line)
-        )
-      ).toEqual([]);
+      expect(unexpectedCalls(trace)).toEqual([]);
     }
   }
 
