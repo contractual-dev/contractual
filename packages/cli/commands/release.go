@@ -94,6 +94,11 @@ func releaseCommand(ctx context.Context, dir string, o ReleaseOptions) (releaseR
 	var target string
 	if len(o.Operands) == 1 {
 		target = o.Operands[0]
+		// Only a deliberately omitted selector means all pending releases.
+		// Quoted, unset shell variables are explicit empty operands.
+		if strings.TrimSpace(target) == "" {
+			return nil, errors.New("expected a nonempty release or package target")
+		}
 	}
 	switch o.Command {
 	case "package export":
@@ -109,6 +114,9 @@ func releaseCommand(ctx context.Context, dir string, o ReleaseOptions) (releaseR
 			return nil, errors.New("release inspect requires a release ID")
 		}
 	case "release plan", "release publish":
+		if strings.HasPrefix(target, "-") {
+			return nil, errors.New("expected a release ID as the target")
+		}
 	default:
 		return nil, errors.New("invalid release operation")
 	}

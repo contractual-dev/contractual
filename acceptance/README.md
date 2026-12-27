@@ -14,3 +14,26 @@ For example, the old Petstore cases R11O-02 and R11O-03 classified response type
 The [version command](features/review-version-history.feature) saves a local snapshot. The [changeset approval workflow](features/review-changesets.feature) has a separate rule. Applying a proposal leaves the last approved version in force until the proposal lands on the authorized branch.
 
 A syntax check confirms that Gherkin parses. Binding generation checks that steps have definitions. Only a run against the implementation can demonstrate a passing example. Record failures and missing prerequisites separately. The current JSON Schema linter also runs the previously skipped R02-03 case.
+
+## Running the checks
+
+Start with the [native harness prerequisites](../test-harness/README.md#next-beta-acceptance-tests).
+Use `CONTRACTUAL_CHECK_FEATURES=1 node test-harness/run.mjs all` to run Vitest
+and all five Playwright projects. Use `go test -tags beta_integration ./internal/...`
+for the [domain decision tests](../internal/ACCEPTANCE.md).
+
+| Evidence | Cases | What it establishes |
+| --- | ---: | --- |
+| Regression | 362 | Inherited CLI and bridge behavior |
+| Compatibility | 4 | Request and response type direction |
+| Project status | 15 | Offline workspace discovery and setup |
+| Review | 63 | Local changes, proposals, history and CLI reports |
+| Registry | 40 | Disposable Verdaccio, consumer installs, conflicts and retries |
+| [Action W1–W8](https://github.com/contractual-dev/action/tree/next/tests/acceptance) | 55 | GitHub behavior under controlled observations in the Action repository |
+
+These are inventory counts, independent of pass rates. Hosted GitHub events,
+permissions and package access require a separate run in a repository with
+approved contracts. The registry tests measure the observed provider only.
+A delayed update to a mutable tag can regress the default version on a
+provider that accepts stale writes. Always inspect the recorded channel
+history, including intermediate values.

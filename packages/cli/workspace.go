@@ -306,20 +306,42 @@ func (c *localCommand) versioning(name string) error {
 	if len(c.findings) > 0 {
 		return nil
 	}
+	previewed := false
 	if apply {
-		if !c.Bool("yes") && c.Command == "changeset apply" {
-			if c.Input == nil || c.String("format") == "json" || prompts.IsCI() {
-				return errors.New("use --yes to confirm changeset application")
+		legacy := c.Command == "version"
+		// Dropping one edit after planning would invalidate the reviewed
+		// digest and leave the workspace in managed-version drift.
+		if legacy && c.Bool("no-sync-version") {
+			for _, edit := range plan.Edits {
+				switch filepath.Base(edit.Path) {
+				case "openapi.yaml", "openapi.json":
+					return fmt.Errorf("--no-sync-version conflicts with syncVersion for %s. Disable syncVersion in the workspace configuration or omit --no-sync-version", edit.Path)
+				}
 			}
+		}
+		if !legacy && !c.Bool("yes") && (c.Input == nil || c.String("format") == "json" || prompts.IsCI()) {
+			return errors.New("use --yes to confirm changeset application")
+		}
+		p := prompts.Prompter{Input: c.Input, Output: c.Output.Out}
+		options := prompts.Options{Yes: c.Bool("yes") || c.Bool("json"), Interactive: !legacy}
+		if p.ShouldPrompt(options) && (!legacy || len(plan.Edits) > 0 || state.Exit) {
 			for _, member := range plan.Contracts {
 				c.Output.Println(member.Name, member.Prior, "->", member.Version)
 			}
-			p := prompts.Prompter{Input: c.Input, Output: c.Output.Out}
-			ok, err := p.Confirm("Apply changesets?", false, prompts.Options{Interactive: true})
+			previewed = true
+			question := "Apply changesets?"
+			if legacy {
+				question = "Apply these version bumps?"
+			}
+			ok, err := p.Confirm(question, legacy, options)
 			if err != nil {
 				return err
 			}
 			if !ok {
+				if legacy {
+					c.Output.Println("Cancelled")
+					return nil
+				}
 				return errors.New("changeset application cancelled")
 			}
 			// The confirmation can wait indefinitely. Recheck read-only inputs
@@ -361,7 +383,7 @@ func (c *localCommand) versioning(name string) error {
 		}
 		return json.NewEncoder(c.Output.Out).Encode(output)
 	}
-	if c.String("format") != "json" && (c.Command != "changeset apply" || c.Bool("yes")) {
+	if c.String("format") != "json" && !previewed {
 		for _, m := range plan.Contracts {
 			c.Output.Println(m.Name, m.Prior, "->", m.Version)
 		}

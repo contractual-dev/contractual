@@ -88,6 +88,16 @@ func TestLocalVersioning(t *testing.T) {
 		t.Fatal("insufficient request edited the proposal")
 	}
 	run(0, "changeset", "add", "--contract", "payments", "--bump", "major", "--message", "Remove route")
+	// A legacy opt-out must never silently edit a managed document or
+	// leave half of its reviewed proposal on disk.
+	original := read(base + "openapi.yaml")
+	run(2, "version", "--json", "--no-sync-version")
+	if read(base+"openapi.yaml") != original || read(record) != snapshot || !strings.Contains(read(base+"version.json"), "2.4.0") {
+		t.Fatal("legacy no-sync conflict changed workspace files")
+	}
+	if !strings.Contains(run(0, "version", "--dry-run", "--json", "--no-sync-version"), "3.0.0") {
+		t.Fatal("legacy preview must remain read-only and available")
+	}
 	// Simulate another contributor amending the proposal while the user
 	// reads the preview. Even a confirmed application must stop.
 	for _, variable := range []string{"CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI"} {
@@ -129,6 +139,17 @@ func TestLocalVersioning(t *testing.T) {
 		if strings.Contains(read(base+file), "beta.") {
 			t.Fatal(fmt.Sprintf("unpromoted %s", file))
 		}
+	}
+
+	// Opting out is safe for an unmanaged OpenAPI document. Automation
+	// keeps the old JSON shape and still updates the package manifest.
+	commit()
+	write("contractual.yaml", "contracts:\n  payments:\n    syncVersion: false\n")
+	beforePatch := read(base + "openapi.yaml")
+	run(0, "changeset", "add", "--contract", "payments", "--bump", "patch", "--message", "Clarify response")
+	applied := run(0, "version", "--json", "--no-sync-version")
+	if !json.Valid([]byte(applied)) || !strings.Contains(applied, "3.0.1") || !strings.Contains(read(base+"package.json"), "3.0.1") || read(base+"openapi.yaml") != beforePatch {
+		t.Fatalf("unexpected unmanaged version application: %s", applied)
 	}
 }
 

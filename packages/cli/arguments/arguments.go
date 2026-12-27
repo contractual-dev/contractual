@@ -6,6 +6,7 @@ package arguments
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -136,14 +137,15 @@ func Parse(args []string) (Invocation, error) {
 }
 
 type parsedOptions struct {
-	values   map[string]string
-	operands []string
-	unknown  []string
-	version  bool
+	values       map[string]string
+	operands     []string
+	unknown      []string
+	version      bool
+	literalIndex int // index of the first operand following --, or -1
 }
 
 func scanOptions(spec commandSpec, args []string, root bool) (parsedOptions, error) {
-	result := parsedOptions{values: make(map[string]string)}
+	result := parsedOptions{values: make(map[string]string), literalIndex: -1}
 	for _, flag := range spec.flags {
 		if flag.defaultValue != "" {
 			result.values[flag.name] = flag.defaultValue
@@ -160,6 +162,7 @@ func scanOptions(spec commandSpec, args []string, root bool) (parsedOptions, err
 			if unknown {
 				result.unknown = append(result.unknown, args[index:]...)
 			} else {
+				result.literalIndex = len(result.operands)
 				result.operands = append(result.operands, args[index+1:]...)
 			}
 			break
@@ -264,6 +267,12 @@ func parseCommand(path string, args, inheritedFlags []string) (Invocation, error
 		}
 		if hasChild(spec, name) {
 			childArgs := append(append([]string{}, parsed.operands[1:]...), parsed.unknown...)
+			// Preserve -- through every level of command dispatch. Otherwise
+			// a literal selector like --format=json becomes a flag, silently
+			// widening a targeted publication to all pending approvals.
+			if parsed.literalIndex >= 0 {
+				childArgs = slices.Insert(childArgs, max(0, parsed.literalIndex-1), "--")
+			}
 			return parseCommand(childPath(path, name), childArgs, availableFlags)
 		}
 	}
@@ -285,6 +294,14 @@ func parseCommand(path string, args, inheritedFlags []string) (Invocation, error
 	}
 	if len(spec.children) > 0 && path != "changeset" {
 		return Invocation{Command: path, Action: ShowHelp, ExitCode: 1}, nil
+	}
+	if path == "release publish" || path == "release plan" {
+		if parsed.literalIndex >= 0 && len(parsed.operands) == 0 {
+			return Invocation{}, fmt.Errorf("error: expected a release ID after --")
+		}
+		if parsed.values["format"] == "" {
+			return Invocation{}, fmt.Errorf("error: --format must be text or json")
+		}
 	}
 	if spec.required != "" && len(parsed.operands) == 0 {
 		return Invocation{}, fmt.Errorf("error: missing required argument '%s'", spec.required)

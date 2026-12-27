@@ -49,8 +49,8 @@ Use these commands for targeted reruns. CI checks the complete suite and fails o
 | `pnpm test:e2e --project=review` | Local maintenance, review, changesets, prereleases, CLI compatibility and Git approval history |
 | `pnpm test:e2e --project=registry` | Package files, native npm use, discovery, publication, concurrency and recovery |
 | `go test ./internal/...` | Available in-memory decisions |
-| `go test -tags beta_drift ./internal/workspace -run TestVersionDrift` | Detect drift against the current workspace inspector |
-| `go test -tags beta_integration ./internal/...` | Test-first calls to the proposed [Go decision functions](../internal/ACCEPTANCE.md). Compilation requires the corresponding product APIs. |
+| `go test ./internal/workspace -run TestVersionDrift` | Detect drift against the current workspace inspector |
+| `go test -tags beta_integration ./internal/...` | Run the [Go decision tests](../internal/ACCEPTANCE.md), including removal, sync and synthetic ambiguous approval IDs. |
 
 Use Linux with Git, `strace`, npm and Docker for the full Playwright runs. Cache the local registry image first with `docker pull verdaccio/verdaccio@sha256:7b067a47ae51fb9dff3dcdce60ec0a2cbd7650c208cb4b9f6d37cb1b09b39d43`. Each disposable registry registers its four test identities through Verdaccio, which stores salted bcrypt hashes. The npm clients receive tokens from that registry. No GitHub account or public npm token is needed.
 
