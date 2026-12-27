@@ -19,6 +19,8 @@ import (
 
 type ContractAddOptions struct {
 	Name           string
+	PackageName    string
+	Operands       []string
 	Type           types.ContractType
 	Path           string
 	InitialVersion string
@@ -35,7 +37,15 @@ type ContractListOptions struct {
 var contractNamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
 
 func (r Runtime) ContractAdd(options ContractAddOptions) int {
+	if dir := workspaceDir(r.Cwd); dir != "" {
+		r.Cwd = dir
+		return r.Setup(options)
+	}
 	o := r.Output
+	if options.PackageName != "" {
+		o.Errorln("Error: --package-name requires a directory-based workspace")
+		return 1
+	}
 	configPath := filepath.Join(r.Cwd, "contractual.yaml")
 	if !pathExists(configPath) {
 		o.Println(o.Red("Not initialized:") + " contractual.yaml not found")
@@ -195,6 +205,9 @@ type contractInfo struct {
 }
 
 func (r Runtime) ContractList(options ContractListOptions) int {
+	if workspaceDir(r.Cwd) != "" {
+		return r.listWorkspace(options)
+	}
 	o := r.Output
 	cfg, err := config.LoadConfigWithWarnings(r.Cwd, o.Err)
 	if err != nil {

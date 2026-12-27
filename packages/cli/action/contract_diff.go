@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package action
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"path"
+	"regexp"
+	"strings"
+	"testing/fstest"
+
+	"github.com/contractual-dev/contractual/internal/adapters/git"
+	"github.com/contractual-dev/contractual/internal/artifacts"
+	"github.com/contractual-dev/contractual/internal/registry"
+	"github.com/contractual-dev/contractual/internal/releases"
+	"github.com/contractual-dev/contractual/internal/workspace"
+	"github.com/contractual-dev/contractual/packages/differs/core"
+	"github.com/contractual-dev/contractual/packages/types"
+	"go.yaml.in/yaml/v3"
+)
+
+type ContractFinding struct {
+	registry.Finding
+	Severity string `json:"severity"`
+	Location string `json:"location"`
+}
+
+type ContractComparison struct {
+	Contract      string              `json:"contract"`
+	Status        string              `json:"status"`
+	BaseSHA       string              `json:"baseSha,omitempty"`
+	Compatible    *bool               `json:"compatible,omitempty"`
+	SuggestedBump types.SuggestedBump `json:"suggestedBump,omitempty"`
+	Findings      []ContractFinding   `json:"findings"`
+}
+
+// CompareContract compares one immutable revision with the working files.
+// A breaking verdict is a completed comparison. The caller decides whether
+// to gate on it. Neither new contracts nor operational errors yield a verdict.
+func CompareContract(dir, name, since string) (ContractComparison, error) {
+	result := ContractComparison{Contract: name, Status: "unavailable", Findings: []ContractFinding{}}
+	fail := func(code string, err error) (ContractComparison, error) {
+		result.Findings = []ContractFinding{{
+			Finding:  registry.Finding{Code: code, Message: err.Error()},
+			Severity: "error", Location: path.Join(".contractual/contracts", name),
+		}}
+		return result, err
+	}
+	root, err := gitRepo(dir).read("rev-parse", "--show-toplevel")
+	if err != nil {
+		return fail("git-unavailable", errors.New("run contract comparison inside a Git working tree"))
+	}
+	repo := gitRepo(strings.TrimSuffix(string(root), "\n"))
+	current, err := workingContracts(string(repo))
+	if err != nil {
+		return fail("invalid-workspace", err)
+	}
+	after, ok := current.contract(name)
+	if !ok {
+		return fail("unknown-contract", fmt.Errorf("local contract %q was not found", name))
+	}
+	base, err := repo.comparisonBase(current, name, since)
+	if err != nil {
+		return fail("baseline-unavailable", err)
+	}
+	result.BaseSHA = base
+	right, err := comparisonDocument(current, after)
+	if err != nil {
+		return fail("working-document", fmt.Errorf("check the working document: %w", err))
+	}
+	if base == "" {
+		result.Status = "new"
+		return result, nil
+	}
+	previous := repo.workspaceAt(base)
+	if previous == nil {
+		return fail("invalid-baseline", errors.New("cannot inspect contract files at the selected Git revision"))
+	}
+	before, ok := previous.contract(name)
+	if !ok || before.Type != after.Type {
+		return fail("incompatible-baseline", errors.New("the baseline must contain the same contract name and schema type"))
+	}
+	left, err := comparisonDocument(previous, before)
+	if err != nil {
+		return fail("baseline-document", fmt.Errorf("check the baseline document: %w", err))
+	}
+	diff := registry.CompareDocuments(after.Type, left, right)
+	if diff.Compatible == nil {
+		return fail("unknown-analysis", errors.New("cannot establish compatibility for the selected documents"))
+	}
+	result.Status, result.Compatible, result.SuggestedBump = "compared", diff.Compatible, diff.SuggestedBump
+	for _, f := range diff.Findings {
+		severity := f.Classification
+		if severity == "compatible" {
+			severity = "non-breaking"
+		}
+		entry := after.Entrypoint
+		if f.Change == "removed" {
+			entry = before.Entrypoint
+		}
+		result.Findings = append(result.Findings, ContractFinding{
+			Finding: f, Severity: severity, Location: entry + "#" + f.Pointer,
+		})
+	}
+	return result, nil
+}
+
+// Capture a bounded workspace before comparing. OpenRoot confines file access
+// even if a directory is exchanged during the walk. Never read through links.
+func workingContracts(dir string) (*revisionWorkspace, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	w := &revisionWorkspace{files: fstest.MapFS{}}
+	budget := int64(32 << 20)
+	read := func(file string) error {
+		info, err := root.Lstat(file)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Size() > 8<<20 || info.Size() > budget {
+			return fmt.Errorf("expected bounded regular file at %q", file)
+		}
+		f, err := root.Open(file)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, info.Size()+1))
+		if err != nil || int64(len(b)) != info.Size() {
+			return fmt.Errorf("unable to read a stable copy of %q", file)
+		}
+		budget -= int64(len(b))
+		w.files[file] = &fstest.MapFile{Data: b}
+		return nil
+	}
+	for _, cfg := range []string{"contractual.yaml", "contractual.yml"} {
+		if err := read(cfg); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	if len(w.files) > 1 {
+		return nil, errors.New("choose only one contractual.yaml or contractual.yml")
+	}
+	if dir, err := root.Lstat(".contractual"); err != nil || !dir.IsDir() {
+		return nil, errors.New("expected a regular .contractual directory")
+	}
+	entries := 0
+	err = fs.WalkDir(root.FS(), ".contractual", func(file string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if file == ".contractual" {
+			return nil
+		}
+		if path.Dir(file) == ".contractual" && file != ".contractual/contracts" {
+			if e.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		entries++
+		if entries > 1024 {
+			return errors.New("workspace exceeds 1024 entries")
+		}
+		if e.IsDir() {
+			if e.Name() == "node_modules" || e.Name() == ".git" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !e.Type().IsRegular() {
+			return fmt.Errorf("unsupported workspace file %q", file)
+		}
+		if e.Name() == "LICENSE" || e.Name() == "LICENSE.txt" {
+			return read(file)
+		}
+		switch strings.ToLower(path.Ext(file)) {
+		case ".yaml", ".yml", ".json", ".md":
+			return read(file)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	project, issue := workspace.Inspect(w.files)
+	if issue != nil {
+		return nil, issue
+	}
+	w.contracts = project.Contracts
+	return w, nil
+}
+
+func comparisonDocument(w *revisionWorkspace, c workspace.Contract) (any, error) {
+	options, err := w.options(c.Name)
+	if err != nil {
+		return nil, err
+	}
+	source := artifacts.Source{Type: c.Type, Entrypoint: c.Entrypoint, Mappings: options.Documentation, Files: map[string]string{}}
+	prefix := path.Join(".contractual/contracts", c.Name) + "/"
+	for file, data := range w.files {
+		if rel, ok := strings.CutPrefix(file, prefix); ok {
+			source.Files[rel] = string(data.Data)
+		}
+	}
+	source.Manifest = source.Files["package.json"]
+	doc, err := artifacts.ResolveDocument(source)
+	if err != nil {
+		// Include only contract-relative filenames from the resolution chain,
+		// never the raw reference (which could contain URL credentials).
+		where := c.Entrypoint
+		if s := artifacts.Select(source); len(s.Chain) > 0 {
+			if v := s.Chain[len(s.Chain)-1]; fs.ValidPath(v) && !strings.ContainsAny(v, "?#:%\\") {
+				where = v
+			}
+		}
+		return nil, fmt.Errorf("%q: %w", where, err)
+	}
+	if c.Type == "openapi" {
+		root, ok := core.AsObject(doc)
+		if !ok {
+			return nil, errors.New("expected an OpenAPI object")
+		}
+		version, _ := root.Get("openapi").(string)
+		if (!strings.HasPrefix(version, "3.0.") && !strings.HasPrefix(version, "3.1.")) || !root.Has("info") {
+			return nil, errors.New("expected an OpenAPI 3.0 or 3.1 entrypoint with info")
+		}
+	}
+	return doc, nil
+}
+
+var displayID = regexp.MustCompile(`^[0-9a-f]{7}-[a-z]+-[a-z]+-[a-z]+$`)
+
+func (repo gitRepo) localCommit(ref string) string {
+	out, err := repo.read("rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	sha := strings.TrimSpace(string(out))
+	if err != nil || !fullSHA.MatchString(sha) {
+		return ""
+	}
+	return sha
+}
+
+func (repo gitRepo) comparisonBase(w *revisionWorkspace, name, since string) (string, error) {
+	if since != "" && !displayID.MatchString(since) {
+		unknown := errors.New("select an existing local branch, tag, full commit SHA or release ID")
+		if fullSHA.MatchString(since) {
+			if repo.localCommit(since) != since {
+				return "", unknown
+			}
+			return since, nil
+		}
+		if strings.HasPrefix(since, "-") {
+			return "", unknown
+		}
+		if _, err := repo.read("check-ref-format", "refs/heads/"+since); err != nil {
+			return "", unknown
+		}
+		branch, tag := repo.localCommit("refs/heads/"+since), repo.localCommit("refs/tags/"+since)
+		if branch != "" && tag != "" && branch != tag {
+			return "", errors.New("ambiguous branch and tag, use the full commit SHA")
+		}
+		if branch != "" {
+			return branch, nil
+		}
+		if tag != "" {
+			return tag, nil
+		}
+		return "", unknown
+	}
+
+	// Only approvals introduced on the configured release branch count.
+	// A version proposal committed on this checkout is still pending.
+	var cfg struct {
+		Release struct {
+			Branch string `yaml:"branch"`
+		} `yaml:"release"`
+	}
+	for _, file := range []string{"contractual.yaml", "contractual.yml"} {
+		if f := w.files[file]; f != nil {
+			if err := yaml.Unmarshal(f.Data, &cfg); err != nil {
+				return "", errors.New("invalid release configuration")
+			}
+		}
+	}
+	branch := cfg.Release.Branch
+	if branch == "" {
+		branch = "main"
+	}
+	if _, err := repo.read("check-ref-format", "refs/heads/"+branch); err != nil {
+		return "", errors.New("invalid release branch")
+	}
+	tip := repo.localCommit("refs/heads/" + branch)
+	if tip == "" {
+		tip = repo.localCommit("refs/remotes/origin/" + branch)
+	}
+	if tip == "" {
+		return "", errors.New("fetch the full history of the configured release branch before comparing")
+	}
+	origin, _ := repo.read("config", "--local", "--get", "remote.origin.url")
+	producer := strings.TrimSpace(string(origin))
+	if u, err := url.Parse(producer); err == nil && u.Scheme == "file" {
+		producer = u.Path
+	} else if err == nil && u.Hostname() == "github.com" {
+		producer = strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), ".git")
+	} else if s, ok := strings.CutPrefix(producer, "git@github.com:"); ok {
+		producer = strings.TrimSuffix(s, ".git")
+	}
+	if producer == "" {
+		// A new local project needs no remote to prove that no release
+		// record has ever existed. Never infer an identity from a proposal.
+		shallow, err := repo.read("rev-parse", "--is-shallow-repository")
+		if err != nil || strings.TrimSpace(string(shallow)) != "false" {
+			return "", git.ErrShallowHistory
+		}
+		seen, err := repo.read("rev-list", "--first-parent", "--max-count=1", tip, "--", ".contractual/release.json")
+		if since == "" && err == nil && len(seen) == 0 {
+			return "", nil
+		}
+		return "", errors.New("configure origin for approval history or select a Git revision with --since")
+	}
+	history, err := git.ReleaseHistory(context.Background(), string(repo), tip, producer)
+	if err != nil {
+		return "", err
+	}
+	if since != "" {
+		approval, err := releases.Resolve(history, since)
+		return approval.Commit, err
+	}
+	approval, _ := releases.Latest(history, name)
+	return approval.Commit, nil
+}
