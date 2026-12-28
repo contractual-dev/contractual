@@ -306,4 +306,5 @@ type RawChange struct {
 	SchemaDirection          Optional[SchemaDirection]  `json:"schemaDirection,omitzero"`
 	EnumConstraintEquivalent Optional[bool]             `json:"enumConstraintEquivalent,omitzero"`
 	PropertyAddition         Optional[PropertyAddition] `json:"propertyAddition,omitzero"`
+	InCappedContains         bool                       `json:"-"`
 }
