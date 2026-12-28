@@ -136,6 +136,10 @@ func (r Runtime) registerSources(o SetupOptions, plan *setupPlan) error {
 			}
 		}
 		var selected []candidate
+		view, err := setupView(root)
+		if err != nil {
+			return err
+		}
 		if o.Path != "" {
 			file := filepath.ToSlash(o.Path)
 			if used[file] {
@@ -143,7 +147,7 @@ func (r Runtime) registerSources(o SetupOptions, plan *setupPlan) error {
 			}
 			selected = []candidate{candidateFor(file)}
 		} else {
-			rows, err := discoverCandidates(root.FS(), used)
+			rows, err := discoverCandidates(view, used)
 			if err != nil {
 				return err
 			}
@@ -178,7 +182,7 @@ func (r Runtime) registerSources(o SetupOptions, plan *setupPlan) error {
 			}
 		}
 		for _, row := range selected {
-			source, err := readCandidate(root.FS(), row.Path)
+			source, err := readCandidate(view, row.Path)
 			if err != nil {
 				return fmt.Errorf("%s: %w", row.Path, err)
 			}

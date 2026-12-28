@@ -93,9 +93,9 @@ func readCandidate(root fs.FS, file string) (workspace.Source, error) {
 	return src, nil
 }
 
-func discoverCandidates(root fs.FS, used map[string]bool) ([]candidate, error) {
+func discoverCandidates(root setupFS, used map[string]bool) ([]candidate, error) {
 	candidates := []candidate{}
-	err := fs.WalkDir(root, ".", func(file string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(root.FS, ".", func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -109,11 +109,24 @@ func discoverCandidates(root fs.FS, used map[string]bool) ([]candidate, error) {
 		if !entry.Type().IsRegular() || used[file] || strings.ContainsAny(file, "\r\n\t\x1b") {
 			return nil
 		}
-		if c := candidateFor(file); c.Type != "" {
+		if root.gitFiles != nil && !root.gitFiles[file] {
+			return nil
+		}
+		base := strings.ToLower(entry.Name())
+		ordinary := base == "api.yaml" || base == "api.yml" || base == "api.json"
+		if c := candidateFor(file); c.Type != "" || ordinary {
 			// Present broken candidates with a diagnostic. One incomplete
 			// document must not prevent adopting an unrelated service.
 			src, err := readCandidate(root, file)
+			// An api.yaml may be unrelated configuration. A blocked local
+			// reference, however, is a problem the operator can fix.
+			if ordinary && src.Type != "openapi" && !errors.Is(err, errIgnoredSource) {
+				return nil
+			}
 			if err != nil {
+				if ordinary {
+					c.Type = "openapi"
+				}
 				c.Problem = err.Error()
 			} else {
 				c.Type = src.Type
