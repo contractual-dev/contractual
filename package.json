@@ -14,7 +14,7 @@
     "test:e2e": "node test-harness/run.mjs e2e"
   },
   "devDependencies": {
-    "@cucumber/gherkin": "39.1.0",
+    "@cucumber/gherkin": "43.1.2",
     "@cucumber/messages": "32.3.1",
     "@playwright/test": "1.61.1",
     "@types/node": "22.20.4",
