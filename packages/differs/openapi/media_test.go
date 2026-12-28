@@ -39,6 +39,7 @@ func TestOrdersRepresentations(t *testing.T) {
 	const both = json + "," + vendor
 	const route = "/paths/~1orders/post/"
 	const jsonKey = "/content/application~1json"
+	const emptyMap = " " // keep an authored, empty content object
 	const vendorRequired = "/content/application~1vnd.orders+json/schema/required"
 	relaxed := json + "," + strings.Replace(vendor, `["id","items"]`, `["id"]`, 1)
 	for _, input := range []bool{true, false} {
@@ -49,10 +50,13 @@ func TestOrdersRepresentations(t *testing.T) {
 		t.Run(prefix, func(t *testing.T) {
 			for _, tc := range []struct{ name, old, next, bump, suffix string }{
 				{"remove sole representation", json, "", "major", jsonKey},
-				{"remove JSON from content map", json, " ", "major", jsonKey},
+				{"remove JSON from content map", json, emptyMap, "major", jsonKey},
 				{"offer first choice", "", json, "minor", jsonKey},
+				{"escape media key", json, json + `,"application/x~order":{}`, "minor", "/content/application~1x~0order"},
 				{"offer additional choice", json, both, "minor", "/content/application~1vnd.orders+json"},
 				{"withdraw JSON only", both, vendor, "major", jsonKey},
+				{"loosen secondary bound", json + `,"text/plain":{"schema":{"type":"string","minLength":2}}`, json + `,"text/plain":{"schema":{"type":"string"}}`, widen, "/content/text~1plain/schema/minLength"},
+				{"tighten secondary bound", json + `,"text/plain":{"schema":{"type":"string"}}`, json + `,"text/plain":{"schema":{"type":"string","minLength":2}}`, narrow, "/content/text~1plain/schema/minLength"},
 				{"relax secondary", both, relaxed, widen, vendorRequired},
 				{"tighten secondary", relaxed, both, narrow, vendorRequired},
 				{"reorder distinct schemas", xml + `,"text/plain":{"schema":{"type":"string"}}`, `"text/plain":{"schema":{"type":"string"}},` + xml, "none", ""},
@@ -112,5 +116,28 @@ func TestOrdersMediaSchemaBoundaries(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOrdersMediaRequestBodyRequirement(t *testing.T) {
+	const media = `"application/json":{"schema":{}}`
+	absent := ordersDocument(t, true, "")
+	optional := ordersDocument(t, true, media)
+	required := ordersDocument(t, true, media)
+	body := object(object(object(object(required.Get("paths")).Get("/orders")).Get("post")).Get("requestBody"))
+	body.Set("required", true)
+	for _, tc := range []struct {
+		old, next *core.Object
+		want      types.SuggestedBump
+		suffix    string
+	}{
+		{absent, required, "major", ""},
+		{optional, required, "major", "/required"},
+		{required, optional, "minor", "/required"},
+	} {
+		got := DiffOpenAPIObjects(tc.old, tc.next)
+		if got.SuggestedBump != tc.want || len(got.Changes) != 1 || got.Changes[0].Path != "/paths/~1orders/post/requestBody"+tc.suffix {
+			t.Errorf("want %s for body requirement, got %+v", tc.want, got)
+		}
 	}
 }
