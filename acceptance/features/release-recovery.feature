@@ -85,5 +85,6 @@ Feature: Recover an older approval after an interrupted upload
     Given the retry identity reads both seeded archives through the recorder
     Then the retry evidence shows zero submissions and zero acceptances
     But without both recorded reads the recorder cannot certify a clean retry
-    When Verdaccio rejects an additional Orders PUT without an archive
-    Then the same retry check counts one submission and zero acceptances
+    When Verdaccio rejects an additional Orders PUT with or without an archive
+    Then either rejected write disqualifies the retry despite zero acceptances
+    And the independently downloaded Orders archive is unchanged

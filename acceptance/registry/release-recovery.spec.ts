@@ -233,6 +233,12 @@ function retryEvidence(hits: Hit[]) {
   return { submitted: submitted.length, accepted: submitted.filter(accepted).length };
 }
 
+function requireReadOnlyRetry(hits: Hit[]) {
+  const evidence = retryEvidence(hits);
+  if (evidence.submitted) throw Error('Unexpected registry submission during retry');
+  return evidence;
+}
+
 async function expectRegistryReadback(lab: Lab) {
   for (const m of lab.r1.members)
     expect(
@@ -629,7 +635,7 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
       await And(
         'the retry makes no upload attempt for either package, including rejected attempts',
         async () => {
-          expect(retryEvidence(lab.last.hits)).toEqual({ submitted: 0, accepted: 0 });
+          expect(requireReadOnlyRetry(lab.last.hits)).toEqual({ submitted: 0, accepted: 0 });
         }
       );
       await And('the registry accepts no Orders uploads during the retry', async () => {
@@ -681,49 +687,69 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
 
   test(
     ...Scenario('Qualify the registry recorder independently of the publisher'),
-    async ({ Given, When, Then, But, lab }) => {
-      let start = 0;
-      await Given('the retry identity reads both seeded archives through the recorder', async () => {
+    async ({ Given, When, Then, And, But, lab }) => {
+      const reads = await Given('the retry identity reads both seeded archives through the recorder', async () => {
         await lab.start();
-        for (const { name, version } of requests) await seed(lab.registry, version, name);
-        start = lab.requests.length;
-        for (const { name, version } of requests) {
-          const url = lab.registry.url + scoped(name) + '/-/' + name + '-' + version + '.tgz';
-          const response = await fetch(url, {
+        await seed(lab.registry, '3.0.0', payments);
+        lab.archive = await seed(lab.registry, '1.8.3', orders);
+        const start = lab.requests.length;
+        for (const path of [
+          '@acme/payments-api/-/payments-api-3.0.0.tgz',
+          '@acme/orders-api/-/orders-api-1.8.3.tgz',
+        ]) {
+          const response = await fetch(lab.registry.url + path, {
             headers: { authorization: lab.registry.auth.get('second')! },
             redirect: 'error',
           });
           expect(response.status).toBe(200);
           await response.arrayBuffer();
         }
+        return lab.requests.slice(start);
       });
       await Then('the retry evidence shows zero submissions and zero acceptances', () => {
-        expect(retryEvidence(lab.requests.slice(start))).toEqual({ submitted: 0, accepted: 0 });
+        expect(reads).toHaveLength(2);
+        expect(requireReadOnlyRetry(reads)).toEqual({ submitted: 0, accepted: 0 });
       });
       await But('without both recorded reads the recorder cannot certify a clean retry', () => {
-        const reads = lab.requests.slice(start);
-        expect(reads).toHaveLength(2);
-        for (const incomplete of [[], reads.slice(0, 1), reads.slice(1)]) {
-          expect.soft(() => retryEvidence(incomplete)).toThrow(/missing retry evidence/i);
+        const readerOnly = reads.map((hit) => ({ ...hit, actor: 'reader' as const }));
+        for (const partial of [[], reads.slice(0, 1), reads.slice(1), readerOnly]) {
+          expect.soft(() => requireReadOnlyRetry(partial)).toThrow(/missing retry evidence/i);
         }
       });
-      await When('Verdaccio rejects an additional Orders PUT without an archive', async () => {
-        const response = await fetch(lab.registry.url + '@acme%2forders-api', {
-          method: 'PUT',
-          headers: {
-            authorization: lab.registry.auth.get('denied')!,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ name: scoped(orders), versions: {} }),
-          redirect: 'error',
-        });
-        await response.arrayBuffer();
-        expect(response.status).toBe(403);
+      const denied = await When('Verdaccio rejects an additional Orders PUT with or without an archive', async () => {
+        const start = lab.requests.length;
+        for (const attached of [false, true]) {
+          const response = await fetch(lab.registry.url + '@acme%2forders-api', {
+            method: 'PUT',
+            headers: {
+              authorization: lab.registry.auth.get('denied')!,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({
+              name: scoped(orders),
+              versions: { '1.8.3': { name: scoped(orders), version: '1.8.3' } },
+              'dist-tags': { latest: '1.8.3' },
+              _attachments: attached ? { 'orders-api-1.8.3.tgz': { data: lab.archive.toString('base64') } } : undefined,
+            }),
+            redirect: 'error',
+          });
+          await response.arrayBuffer();
+          expect(response.status).toBe(403);
+        }
+        return lab.requests.slice(start);
       });
-      await Then('the same retry check counts one submission and zero acceptances', () => {
-        const hits = lab.requests.slice(start);
-        expect(hits.at(-1)).toMatchObject({ method: 'PUT', forwarded: true, status: 403 });
-        expect(retryEvidence(hits)).toEqual({ submitted: 1, accepted: 0 });
+      await Then('either rejected write disqualifies the retry despite zero acceptances', () => {
+        expect(denied.map((h) => Boolean(h.upload))).toEqual([false, true]);
+        for (const hit of denied) {
+          expect(hit).toMatchObject({ method: 'PUT', path: '/@acme/orders-api', forwarded: true, status: 403 });
+          const challenged = [...reads, hit];
+          expect.soft(retryEvidence(challenged)).toEqual({ submitted: 1, accepted: 0 });
+          expect.soft(() => requireReadOnlyRetry(challenged)).toThrow(/unexpected registry submission/i);
+        }
+      });
+      await And('the independently downloaded Orders archive is unchanged', async () => {
+        const current = await download(lab.registry, orders, '1.8.3');
+        expect(sha(current.bytes)).toBe(sha(lab.archive));
       });
     }
   );
