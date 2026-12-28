@@ -75,14 +75,11 @@ func ReadPending(root fs.FS) ([]types.ChangesetFile, map[string][]byte, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", location, err)
 		}
-		parsed, err := changesets.ParseChangeset(string(data))
+		parsed, err := ParsePending(location, data)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", location, err)
 		}
-		if len(parsed.Bumps) == 0 || strings.TrimSpace(parsed.Body) == "" {
-			return nil, nil, fmt.Errorf("empty changeset %s", location)
-		}
-		pending = append(pending, types.ChangesetFile{Filename: filename, Path: location, Bumps: parsed.Bumps, Body: parsed.Body})
+		pending = append(pending, parsed)
 		files[location] = data
 	}
 	return pending, files, nil
@@ -116,7 +113,7 @@ func CreateIntent(root *os.Root, name, bump, message string) (string, error) {
 }
 
 func EnablePackage(root *os.Root, name, packageName string) error {
-	if !validPackageName(packageName) {
+	if !ValidPackageName(packageName) {
 		return errors.New("provide a scoped npm package name with --package-name")
 	}
 	project, issue := Inspect(root.FS())
@@ -182,7 +179,24 @@ func MoveOut(root *os.Root, name, dest string) error {
 	if err := root.MkdirAll(path.Dir(dest), 0755); err != nil {
 		return err
 	}
-	return root.Rename(path.Join(contractsDir, name), dest)
+	dir := path.Join(contractsDir, name)
+	for _, contract := range project.Contracts {
+		if contract.Name == name && contract.Source != "" {
+			edit, err := detachSource(root.FS(), contract)
+			if err != nil {
+				return err
+			}
+			if err = edit.apply(root); err != nil {
+				return err
+			}
+			if err = root.Rename(dir, dest); err != nil {
+				rollback := Edit{Path: edit.Path, Before: edit.After, After: edit.Before}
+				return errors.Join(err, rollback.apply(root))
+			}
+			return nil
+		}
+	}
+	return root.Rename(dir, dest)
 }
 
 // PlanSyncAll validates every target before any repair takes place.

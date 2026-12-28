@@ -1,101 +1,60 @@
-@regression @cli
-Feature: Start tracking the contracts already in a repository
+@acceptance @cli @J1 @C01
+Feature: Adopt an existing repository without duplicating its schemas
 
-  @R01-01
-  Scenario: A team sets up Contractual around its existing Petstore API
-    Given the Petstore definition is in specs/api.openapi.yaml
-    When I run "contractual init"
-    Then contractual.yaml lists one OpenAPI contract whose path includes "api.openapi.yaml"
-    And .contractual contains versions.json, changesets and snapshots
-    And the first entry in versions.json starts at 0.0.0
-    And the terminal reports discovery or initialization
+  Rule: Discover first and write only selected registrations
 
-  @R01-02
-  Scenario: A schema file is enough to start tracking orders
-    Given the Order schema is in schemas/order.schema.json
-    When I run "contractual init"
-    Then contractual.yaml lists a single contract of type "json-schema"
+    @R01-01 @R01-02 @R01-03 @R01-06
+    Scenario: A team previews both the service API and an event schema
+      Given an application with two existing schemas and no workspace
+      When I run "contractual project init --dry-run --format json"
+      Then discovery offers Payments and Order with their original paths
+      But neither the application nor the workspace has changed
 
-  @R01-03
-  Scenario: An API definition and a message schema share a repository
-    Given the Petstore definition is in specs/api.openapi.yaml
-    And the Order schema is in schemas/order.schema.json
-    When I run "contractual init"
-    Then contractual.yaml lists exactly two contracts, one "openapi" and one "json-schema"
+    @R01-05
+    Scenario: Discovery before the team has written a schema
+      Given an empty checkout
+      When I run "contractual project init --dry-run --format json"
+      Then discovery reports no candidates and leaves no workspace
 
-  @R01-06
-  Scenario: The service directory supplies the name when every API file is called openapi.yaml
-    Given the Petstore definition is in orders/openapi.yaml
-    When I run "contractual init"
-    Then the only contract in contractual.yaml is named "orders"
+    @R19-01 @R19-03
+    Scenario Outline: Register only Payments using <command>
+      Given an application with two existing schemas and no workspace
+      When I register Payments at 2.4.0 using "<command>"
+      Then the workspace records the original Payments path and the exact initial version
+      And the initial changeset names Payments without a version bump
+      But there is no snapshot, duplicate source or registration for Order
+      And the original application files have identical bytes
 
-  @R01-05
-  Scenario: Setup can run before the team writes its first contract
-    Given a new repository with no documents
-    When I run "contractual init"
-    Then setup succeeds with an empty contracts list if contractual.yaml was written
+      Examples:
+        | command      |
+        | project init |
+        | init         |
 
-  Scenario Outline: Setup announces and saves version <version> for orders
-    Given the Order schema is in order.schema.json at the repository root
-    When I run "contractual <command>"
-    Then the command succeeds and prints "v<version>"
-    And the first entry in .contractual/versions.json records <version>
+  Rule: Existing registrations and ambiguous input cannot be overwritten
 
-    @R19-01
-    Examples: The team chooses a starting version
-      | command                         | version |
-      | init --initial-version 1.5.0 -y | 1.5.0   |
+    @R19-02 @R19-04 @R19-05
+    Scenario Outline: Reject an unattended setup with <problem>
+      Given an application with two existing schemas and no workspace
+      When I run "contractual project init <options>"
+      Then setup fails without creating a workspace or changing the application
 
-    @R19-02
-    Examples: Orders has no previous releases
-      | command | version |
-      | init -y | 0.0.0   |
+      Examples:
+        | problem                      | options                                                                    |
+        | no initial version           | --yes --name payments --path services/payments/openapi.yaml                 |
+        | no source                    | --yes --name payments --initial-version 2.4.0                               |
+        | a retired versioning flag    | --yes --name payments --initial-version 2.4.0 --versioning independent      |
+        | a retired fixed group        | --yes --name payments --initial-version 2.4.0 --versioning fixed            |
 
-  @R19-03
-  Scenario: Future comparisons can locate the first copy by contract name
-    Given the Order schema is in order.schema.json at the repository root
-    When I run "contractual init --initial-version 2.0.0 -y"
-    Then .contractual/snapshots contains a .json or .yaml file named for the first contract in contractual.yaml
+    @R01-04 @R19-06
+    Scenario: A second invocation cannot silently replace a version
+      Given an application with two existing schemas and no workspace
+      And I register Payments at 2.4.0 using "project init"
+      When I try to register the same contract at 4.0.0
+      Then registration fails and all files retain their original bytes
 
-  Scenario Outline: The team chooses <mode> versioning for its contracts
-    Given the Order schema is in order.schema.json at the repository root
-    When I run "contractual init --versioning <mode> -y"
-    Then the command succeeds
-    And versioning.mode in contractual.yaml <setting>
-
-    @R19-04
-    Examples: Contracts can advance separately by default
-      | mode        | setting   |
-      | independent | is absent |
-
-    @R19-05
-    Examples: Releases advance together
-      | mode  | setting    |
-      | fixed | is "fixed" |
-
-  @R19-06
-  Scenario: Correct the starting version after setting up orders
-    Given the Order schema is in order.schema.json at the repository root
-    When I run "contractual init --initial-version 1.0.0 -y"
-    Then the first entry in .contractual/versions.json records 1.0.0
-    When I run "contractual init --initial-version 2.0.0 --force -y"
-    Then the command succeeds and the same contract now records 2.0.0
-
-  @R01-04
-  Scenario: A teammate repeats setup in a working Petstore project
-    Given I have run "contractual init" with Petstore in specs/api.openapi.yaml
-    When I run "contractual init" again
-    Then the command succeeds and says the project is already initialized or all contracts have snapshots
-
-  @R19-07
-  Scenario: A manually written configuration still needs its first versions
-    Given contractual.yaml points order-schema and user-schema at existing schemas/order.json and schemas/user.json
-    And .contractual/versions.json is an empty object
-    When I run "contractual init -y"
-    Then the command succeeds and reports missing versions or initialization
-
-  @R19-08
-  Scenario: A checkout already includes the saved Order schema
-    Given order-schema at schemas/order.json has version 1.0.0 and a matching snapshot
-    When I run "contractual init -y"
-    Then the command succeeds and says the project is already initialized or all contracts have snapshots
+    @R19-07 @R19-08
+    Scenario: An old snapshot project needs an explicit migration
+      Given an application with two existing schemas and no workspace
+      And a legacy list configuration and saved snapshot
+      When I try to register the same contract at 4.0.0
+      Then registration fails and all files retain their original bytes

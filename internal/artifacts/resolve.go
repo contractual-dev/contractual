@@ -14,7 +14,7 @@ import (
 // Resolve only the exact references traced by Select. Cycles, ambiguous
 // sibling constraints and excessive expansions cannot establish compatibility.
 func ResolveDocument(source Source) (any, error) {
-	s := selectSource(source)
+	s := selectSource(source, nil)
 	if s.out.Problem != "" {
 		return nil, errors.New(s.out.Problem)
 	}

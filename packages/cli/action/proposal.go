@@ -89,11 +89,16 @@ func (repo gitRepo) planProposal(req proposalRequest) (proposalResult, error) {
 	// no-op when the workspace equals the approved revisions.
 	from := base
 	if len(w.intents) > 0 {
-		parent, err := repo.read("rev-parse", "--verify", base+"^1")
-		if err != nil {
-			return proposalResult{}, errors.New("missing first parent")
+		line, err := repo.read("rev-list", "--parents", "-1", base)
+		ids := strings.Fields(string(line))
+		if err != nil || len(ids) == 0 || ids[0] != base {
+			return proposalResult{}, errors.New("missing proposal history")
 		}
-		from = strings.TrimSpace(string(parent))
+		// A registration can itself be the root commit. ReleaseHistory
+		// separately rejects shallow checkouts before any approval decision.
+		if len(ids) > 1 {
+			from = ids[1]
+		}
 	}
 	report := revisionResult{Repository: req.Repository, Revisions: revisions{base, base, base}}
 	if issue := repo.reviewWorkspace(&report, from, false); issue != nil {
@@ -110,10 +115,10 @@ func (repo gitRepo) planProposal(req proposalRequest) (proposalResult, error) {
 		if d.Status == "unchanged" {
 			continue
 		}
-		if d.Status != "covered" || d.Next == "" || d.Next == c.Version {
+		if d.Status != "initial" && (d.Status != "covered" || d.Next == "" || d.Next == c.Version) {
 			return proposalResult{}, fmt.Errorf("cannot propose %s: %s", c.Name, d.Status)
 		}
-		member, err := result.addMember(w, c, d.Next, links)
+		member, err := result.addMember(w, c, d.Prior, d.Next, links)
 		if err != nil {
 			return proposalResult{}, err
 		}
@@ -178,27 +183,34 @@ func (repo gitRepo) sourceLinks(req proposalRequest, w *revisionWorkspace) (map[
 	return links, nil
 }
 
-func (r *proposalResult) addMember(w *revisionWorkspace, c workspace.Contract, next string, links map[string]sourcePR) (map[string]any, error) {
+func (r *proposalResult) addMember(w *revisionWorkspace, c workspace.Contract, prior, next string, links map[string]sourcePR) (map[string]any, error) {
 	dir := path.Join(".contractual/contracts", c.Name)
 	write := func(file, content string) {
 		name := path.Join(dir, file)
 		w.files[name] = &fstest.MapFile{Data: []byte(content)}
 		r.Files = append(r.Files, plannedFile{name, &content})
 	}
-	write("version.json", "{\n  \"version\": \""+next+"\"\n}\n")
-	edits, err := workspace.PlanSync(w.files, c.Name)
-	if err != nil {
-		return nil, err
-	}
-	for _, edit := range edits {
-		updated, err := versionEdit(w.files[edit.Path].Data, edit)
+	// The initial version was already selected and committed during setup.
+	// Rewriting it would add an unchanged file to the exact approval delta.
+	if prior == "" {
+		if c.Version != next {
+			return nil, errors.New("initial version differs from registration")
+		}
+	} else {
+		write("version.json", "{\n  \"version\": \""+next+"\"\n}\n")
+		edits, err := workspace.PlanSync(w.files, c.Name)
 		if err != nil {
 			return nil, err
 		}
-		write(path.Base(edit.Path), updated)
+		for _, edit := range edits {
+			updated, err := versionEdit(w.files[edit.Path].Data, edit)
+			if err != nil {
+				return nil, err
+			}
+			write(path.Base(edit.Path), updated)
+		}
+		c.Version = next
 	}
-	prior := c.Version
-	c.Version = next
 	p, err := w.payload(c)
 	if err != nil {
 		return nil, err

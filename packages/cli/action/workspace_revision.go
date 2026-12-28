@@ -5,6 +5,7 @@ package action
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"path"
 	"slices"
@@ -17,7 +18,6 @@ import (
 	"github.com/contractual-dev/contractual/internal/releases"
 	"github.com/contractual-dev/contractual/internal/versioning"
 	"github.com/contractual-dev/contractual/internal/workspace"
-	"github.com/contractual-dev/contractual/packages/changesets"
 	"github.com/contractual-dev/contractual/packages/differs/core"
 	"github.com/contractual-dev/contractual/packages/differs/jsonschema"
 	"github.com/contractual-dev/contractual/packages/differs/openapi"
@@ -64,11 +64,43 @@ type revisionFinding struct {
 }
 
 type revisionWorkspace struct {
+	sources      map[string]workspace.Source
 	sha          string
 	files        fstest.MapFS
 	contracts    []workspace.Contract
 	intents      []types.ChangesetFile
 	dependencies map[string]workspace.Dependents
+}
+
+// Materialize only reachable contract sources. A shared reference must
+// resolve to identical bytes for every registration in this revision.
+func (w *revisionWorkspace) captureSources(budget int64, read func(string) (workspace.Source, error)) error {
+	paths, err := workspace.SourcePaths(w.files)
+	if err != nil {
+		return err
+	}
+	if len(paths) > 1024 {
+		return errors.New("too many source contracts")
+	}
+	w.sources = make(map[string]workspace.Source, len(paths))
+	for name, entry := range paths {
+		src, err := read(entry)
+		if err != nil {
+			return err
+		}
+		for file, data := range src.Files {
+			if old := w.files[file]; old != nil && !bytes.Equal(old.Data, data) {
+				return errors.New("inconsistent shared schema file")
+			}
+			budget -= int64(len(data))
+			if len(w.files) >= 1024 || budget < 0 {
+				return errors.New("source files exceed workspace limits")
+			}
+			w.files[file] = &fstest.MapFile{Data: data}
+		}
+		w.sources[name] = src
+	}
+	return nil
 }
 
 // Materialize just the contract inputs in a bounded in-memory filesystem.
@@ -106,20 +138,23 @@ func (repo gitRepo) workspaceAt(sha string) *revisionWorkspace {
 		}
 		w.files[file] = &fstest.MapFile{Data: data}
 		if path.Dir(file) == intentDir && strings.HasSuffix(file, ".md") {
-			entry, err := changesets.ParseChangeset(string(data))
+			entry, err := workspace.ParsePending(file, data)
 			if err != nil {
 				return nil
 			}
-			w.intents = append(w.intents, types.ChangesetFile{
-				Filename: path.Base(file), Path: file, Bumps: entry.Bumps, Body: entry.Body,
-			})
+			w.intents = append(w.intents, entry)
 		}
 	}
 	if w.files["contractual.yaml"] != nil && w.files["contractual.yml"] != nil {
 		return nil
 	}
+	if err := w.captureSources(int64(budget), func(entry string) (workspace.Source, error) {
+		return (git.History{Dir: string(repo)}).SourceAt(context.Background(), sha, entry)
+	}); err != nil {
+		return nil
+	}
 	project, issue := workspace.Inspect(w.files)
-	if issue != nil || len(project.Contracts) == 0 {
+	if issue != nil {
 		return nil
 	}
 	w.contracts = project.Contracts
@@ -166,13 +201,32 @@ func sameContract(old, current workspace.Contract) bool {
 func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict bool) *diagnostic {
 	event := report.Revisions
 	previous, current := repo.workspaceAt(from), repo.workspaceAt(event.HeadSHA)
-	if previous == nil || current == nil || !slices.EqualFunc(previous.contracts, current.contracts, sameContract) {
-		return &diagnostic{"pr", "workspace-unavailable", "Check both contract directories, versions and changesets. This comparison requires a stable contract inventory."}
+	invalid := &diagnostic{"pr", "workspace-unavailable", "Keep existing contracts intact and register each new contract with its own initial changeset."}
+	if previous == nil || current == nil || len(current.contracts) == 0 {
+		return invalid
+	}
+	// An addition is not a rename. Every previous identity must survive.
+	for _, prior := range previous.contracts {
+		if c, found := current.contract(prior.Name); !found || !sameContract(prior, c) {
+			return invalid
+		}
 	}
 	pr := &comparison{From: from, To: event.HeadSHA, DeclaredImpact: make(map[string]declaredImpact)}
 	var findings []revisionFinding
 	introduced := make(map[string]types.DiffResult)
 	for _, c := range current.contracts {
+		body, err := current.registration(c.Name)
+		if err != nil {
+			return invalid
+		}
+		if _, present := previous.contract(c.Name); !present {
+			if body == "" {
+				return invalid
+			}
+			// There is no predecessor to compare. Prove a first registration
+			// against complete base history and the proposed merge below.
+			continue
+		}
 		result, evidence, ok := compareContract("pr", c, previous, current)
 		if !ok {
 			return &diagnostic{"pr", "document-unavailable", "The PR comparison requires readable, self-contained documents with classified changes."}
@@ -204,19 +258,55 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 		DeclaredImpact: make(map[string]declaredImpact),
 	}
 	decisions := make(map[string]versioning.Decision)
-	approved := make(map[string]*revisionWorkspace)
+	// Share the immutable snapshots across all members of the same group.
+	revisions := map[string]*revisionWorkspace{current.sha: current, previous.sha: previous}
+	at := func(sha string) *revisionWorkspace {
+		if _, seen := revisions[sha]; !seen {
+			revisions[sha] = repo.workspaceAt(sha)
+		}
+		return revisions[sha]
+	}
 	for _, c := range merged.contracts {
 		approval, ok := releases.Latest(history, c.Name)
-		if !ok || approval.Versions[c.Name] != c.Version {
-			return unavailable
+		body, err := merged.registration(c.Name)
+		if err != nil {
+			return invalid
 		}
-		before := approved[approval.Commit]
-		if before == nil {
-			before = repo.workspaceAt(approval.Commit)
-			if before == nil {
+		_, existing := previous.contract(c.Name)
+		if !ok {
+			if body == "" {
 				return unavailable
 			}
-			approved[approval.Commit] = before
+			digest, err := merged.registrationDigest(c)
+			if err != nil || !current.matchesRegistration(c, body, digest) {
+				return &diagnostic{"cumulative", "document-unavailable", "Check the new contract and its local references in the PR and proposed merge."}
+			}
+			origin, err := repo.registrationOrigin(event.BaseSHA, c)
+			proposing := event.BaseSHA == event.HeadSHA
+			if err != nil {
+				return unavailable
+			}
+			if origin == "" {
+				// New registration in an unmerged feature, with no previous identity.
+				if existing || proposing {
+					return unavailable
+				}
+			} else if (!existing && !proposing) || !at(origin).matchesRegistration(c, body, digest) {
+				// A pending registration on the base must match the original bytes.
+				return unavailable
+			}
+			decisions[c.Name] = versioning.Decision{
+				Status: "initial", Next: c.Version, Requested: workspace.Initial,
+				Minimum: types.SuggestedBumpNone, FreshIntent: !existing,
+			}
+			continue
+		}
+		if !existing || body != "" || approval.Versions[c.Name] != c.Version {
+			return unavailable
+		}
+		before := at(approval.Commit)
+		if before == nil {
+			return unavailable
 		}
 		if prior, found := before.contract(c.Name); !found || !sameContract(prior, c) {
 			return unavailable
@@ -245,12 +335,26 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 
 func compareContract(scope string, c workspace.Contract, old, next *revisionWorkspace) (types.DiffResult, []revisionFinding, bool) {
 	file := path.Join(".contractual/contracts", c.Name, c.Entrypoint)
+	if c.Source != "" {
+		file = c.Source
+	}
 	before, after := old.files[file], next.files[file]
 	if before == nil || after == nil {
 		return types.DiffResult{}, nil, false
 	}
 	kind := types.ContractType(c.Type)
-	left, right := parseDocument(before.Data, kind), parseDocument(after.Data, kind)
+	parse := func(w *revisionWorkspace, data []byte) *core.Object {
+		if c.Source == "" {
+			return parseDocument(data, kind)
+		}
+		doc, err := comparisonDocument(w, c)
+		if err != nil {
+			return nil
+		}
+		root, _ := core.AsObject(doc)
+		return root
+	}
+	left, right := parse(old, before.Data), parse(next, after.Data)
 	if left == nil || right == nil {
 		return types.DiffResult{}, nil, false
 	}

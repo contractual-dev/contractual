@@ -200,9 +200,23 @@ func exportWorkspace(dir, name, dest string) (releaseReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	src.Entrypoint, src.Type, err = workspace.ResolveEntrypoint(entrypoints, "")
-	if err != nil {
-		return nil, err
+	if entry := cfg.Contracts[name].Source; entry != "" {
+		if len(entrypoints) > 0 {
+			return nil, errors.New("source conflicts with a managed entrypoint")
+		}
+		original, err := workspace.ReadSource(root.FS(), entry)
+		if err != nil {
+			return nil, err
+		}
+		if err := original.Include(src.Files); err != nil {
+			return nil, err
+		}
+		src.Entrypoint, src.Type = original.Entrypoint, original.Type
+	} else {
+		src.Entrypoint, src.Type, err = workspace.ResolveEntrypoint(entrypoints, "")
+		if err != nil {
+			return nil, err
+		}
 	}
 	var version struct{ Version string }
 	if json.Unmarshal([]byte(src.Files["version.json"]), &version) != nil {

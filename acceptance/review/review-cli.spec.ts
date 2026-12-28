@@ -13,7 +13,7 @@ import {
   type Checkout,
 } from './acme.js';
 import { Feature } from '../mapper/mapper.js';
-import { fixture, order, pending, proposal, versions } from '../support/review.js';
+import { order, pending, proposal, versions } from '../support/review.js';
 import { stringify } from 'yaml';
 import { Registry } from '../registry/verdaccio.js';
 import { seed } from '../registry/packages.js';
@@ -23,7 +23,6 @@ const groups = ['project', 'contract', 'changeset', 'pre', 'package', 'release',
 const filter = ['--contract', 'order-schema', '--format', 'json'];
 
 const invocations: Record<string, string[]> = {
-  init: ['--initial-version', '1.8.2', '--versioning', 'independent', '-y'],
   status: [],
   lint: filter,
   diff: [...filter, '--severity', 'breaking', '--verbose'],
@@ -104,13 +103,9 @@ Feature(base, 'acceptance/features/review-cli.feature', ({ test, Scenario, Examp
           const legacy = row.legacy;
 
           acme.selector = legacy;
-          if (legacy === 'init')
-            fixture(acme.dir, 'json-schema/order-base.json', 'order.schema.json');
-          else {
-            order(acme.dir, 'field-removed');
-            if (legacy === 'version' || legacy === 'status')
-              propose(acme.dir, 'removed.md', { 'order-schema': 'major' }, 'Remove customer email');
-          }
+          order(acme.dir, 'field-removed');
+          if (legacy === 'version' || legacy === 'status')
+            propose(acme.dir, 'removed.md', { 'order-schema': 'major' }, 'Remove customer email');
           acme.commit('Legacy Order input');
           acme.share();
           acme.remember();
@@ -119,19 +114,11 @@ Feature(base, 'acceptance/features/review-cli.feature', ({ test, Scenario, Examp
       await When('I invoke that spelling on the candidate', () => {
         acme.run([acme.selector, ...invocations[acme.selector]]);
       });
-      await Then(`it performs the same operation as "${row.current}"`, () => {
+      await Then(`the regression for "${row.current}" retains its recorded behavior`, () => {
         const current = row.current;
 
         const { stdout } = acme.result;
         switch (current) {
-          case 'project init': {
-            const contracts = acme.data('contractual.yaml').contracts;
-            expect(contracts).toMatchObject([
-              { type: 'json-schema', path: expect.stringContaining('order.schema.json') },
-            ]);
-            expect(versions(acme.dir)[contracts[0].name].version).toBe('1.8.2');
-            break;
-          }
           case 'project status':
             expect(stdout).toContain('order-schema');
             expect(stdout).toContain('1.0.0');

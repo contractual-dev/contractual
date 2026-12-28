@@ -106,30 +106,27 @@ Feature(
         ...Scenario('Register a draft API at its agreed starting version'),
         async ({ Given, And, When, Then, workspace }) => {
           await Given('the project has no contracts or recorded versions', () => {
-            const { dir } = workspace;
-
-            writeFile(dir, 'contractual.yaml', 'contracts: []\n');
-            writeFile(dir, '.contractual/versions.json', '{}');
+            expect(fileExists(workspace.dir, '.contractual')).toBe(false);
           });
           await And('specs/api.yaml is an OpenAPI document declaring 0.0.0', () => {
             writeFile(workspace.dir, api.path, yaml('0.0.0'));
           });
           await When(
-            'I add it as my-api with initial version 1.0.0, automatic confirmation and validation skipped',
+            'I register my-api at 1.0.0 without changing the service document',
             () => {
               workspace.run(
-                'contract add --name my-api --type openapi --path specs/api.yaml --initial-version 1.0.0 --yes --skip-validation'
+                'project init --name my-api --path specs/api.yaml --initial-version 1.0.0 --yes'
               );
             }
           );
           await Then('the command succeeds', () => expectSuccess(workspace));
-          await And('specs/api.yaml declares info.version 1.0.0', () => {
-            expect(info(workspace.dir, api.path).version).toBe('1.0.0');
+          await And('specs/api.yaml still declares info.version 0.0.0', () => {
+            expect(info(workspace.dir, api.path).version).toBe('0.0.0');
           });
-          await And('the new snapshot my-api.yaml also declares info.version 1.0.0', () => {
-            const snapshot = '.contractual/snapshots/my-api.yaml';
-            expect(fileExists(workspace.dir, snapshot)).toBe(true);
-            expect(info(workspace.dir, snapshot).version).toBe('1.0.0');
+          await And('only the contract metadata records version 1.0.0', () => {
+            const version = readFile(workspace.dir, '.contractual/contracts/my-api/version.json');
+            expect(JSON.parse(version).version).toBe('1.0.0');
+            expect(fileExists(workspace.dir, '.contractual/snapshots')).toBe(false);
           });
         }
       );

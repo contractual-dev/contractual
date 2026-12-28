@@ -257,7 +257,26 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 		if requested[c.Name] == "" {
 			continue
 		}
-		approval, _ := releases.Latest(index.approvals, c.Name)
+		approval, approved := releases.Latest(index.approvals, c.Name)
+		summary, err := w.registration(c.Name)
+		if err != nil {
+			return plan, fmt.Errorf("%s: %w", c.Name, err)
+		}
+		if summary != "" {
+			if approved {
+				return plan, fmt.Errorf("%s already has an approval", c.Name)
+			}
+			digest, err := w.registrationDigest(c)
+			if err != nil {
+				return plan, fmt.Errorf("%s: %w", c.Name, err)
+			}
+			origin, err := repo.registrationOrigin(index.tip, c)
+			if err != nil || origin != "" && !repo.workspaceAt(origin).matchesRegistration(c, summary, digest) {
+				return plan, fmt.Errorf("cannot verify original registration of %s", c.Name)
+			}
+			plan.Contracts = append(plan.Contracts, WorkspaceMember{Name: c.Name, Version: c.Version, Required: types.SuggestedBumpNone, Requested: workspace.Initial, Covered: true})
+			continue
+		}
 		delta, err := repo.checkBump(w, c, approval.Commit)
 		if err != nil {
 			return plan, fmt.Errorf("%s: %w", c.Name, err)
@@ -289,7 +308,7 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 	var members []map[string]any
 	for _, proposed := range plan.Contracts {
 		c, _ := w.contract(proposed.Name)
-		member, err := result.addMember(w, c, proposed.Version, nil)
+		member, err := result.addMember(w, c, proposed.Prior, proposed.Version, nil)
 		if err != nil {
 			return plan, err
 		}

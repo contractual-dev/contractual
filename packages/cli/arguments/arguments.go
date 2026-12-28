@@ -66,7 +66,9 @@ var setupFlags = []flagSpec{
 	{name: "name", short: "n", argument: "name"},
 	{name: "initial-version", argument: "version"},
 	{name: "package-name", argument: "name"},
-	yesFlag,
+	{name: "path", short: "p", argument: "path"},
+	{name: "provider", argument: "service"},
+	{name: "dry-run"}, formatFlag, yesFlag,
 }
 
 var commands = map[string]commandSpec{
@@ -74,20 +76,12 @@ var commands = map[string]commandSpec{
 		flags:    []flagSpec{{name: "version", short: "V"}},
 		children: []string{"init", "project", "contract", "lint", "diff", "breaking", "changeset", "version", "pre", "package", "release", "registry", "status"},
 	},
-	"init": {flags: []flagSpec{
-		{name: "initial-version", short: "V", argument: "version"},
-		{name: "versioning", argument: "mode"},
-		yesFlag, {name: "force"},
-	}},
-	"project":        {children: []string{"init", "status"}},
-	"project init":   {flags: setupFlags},
-	"project status": {flags: []flagSpec{formatFlag}},
-	"contract":       {children: []string{"add", "breaking", "context", "diff", "list", "lint", "remove", "sync"}},
-	"contract add": {flags: append(setupFlags,
-		flagSpec{name: "type", short: "t", argument: "type"},
-		flagSpec{name: "path", short: "p", argument: "path"},
-		flagSpec{name: "skip-validation"},
-	)},
+	"init":              {flags: setupFlags},
+	"project":           {children: []string{"init", "status"}},
+	"project init":      {flags: setupFlags},
+	"project status":    {flags: []flagSpec{formatFlag}},
+	"contract":          {children: []string{"add", "breaking", "context", "diff", "list", "lint", "remove", "sync"}},
+	"contract add":      {flags: setupFlags},
 	"contract diff":     {flags: []flagSpec{formatFlag, {name: "since", argument: "revision"}}},
 	"contract breaking": {flags: []flagSpec{formatFlag, {name: "since", argument: "revision"}}},
 	"contract context": {flags: []flagSpec{
@@ -153,8 +147,7 @@ func scanOptions(spec commandSpec, args []string, root bool) (parsedOptions, err
 	}
 
 	// A parent's unrecognized options and subsequent operands are passed to
-	// its subcommand. Known parent flags still take precedence; for example,
-	// the global -V flag is handled before init's short initial-version flag.
+	// its subcommand. Known parent flags still take precedence.
 	unknown := false
 	for index := 0; index < len(args); index++ {
 		arg := args[index]

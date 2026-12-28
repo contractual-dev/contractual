@@ -78,7 +78,15 @@ func validRole(name, role string) bool {
 	return false
 }
 
+// IsSchemaPath restricts lazy workspace reads to the same safe data paths
+// that can be carried in a published archive.
+func IsSchemaPath(name string) bool {
+	return safePath(name) && validRole(name, "reference")
+}
+
 type selector struct {
+	load    func(string) (string, error)
+	loadErr error
 	Source
 	out      Selection
 	patterns []string
@@ -102,6 +110,27 @@ func (s *selector) allowed(name string) bool {
 		}
 	}
 	return false
+}
+
+func (s *selector) indexID(name, data string) bool {
+	// Only supplied JSON Schema documents participate in the URI
+	// index. A duplicate identifier provides no unique resolution.
+	if s.Type == "json-schema" && strings.HasSuffix(name, ".json") {
+		var doc struct {
+			ID string `json:"$id"`
+		}
+		if json.Unmarshal([]byte(data), &doc) == nil && doc.ID != "" {
+			id, err := url.Parse(doc.ID)
+			if err != nil || !id.IsAbs() || id.Fragment != "" || id.User != nil {
+				return s.fail("invalid-id", name+"#/$id", doc.ID, nil)
+			}
+			if _, found := s.ids[id.String()]; found {
+				return s.fail("duplicate-id", name+"#/$id", doc.ID, nil)
+			}
+			s.ids[id.String()] = name
+		}
+	}
+	return true
 }
 
 func (s *selector) selectFiles() bool {
@@ -138,22 +167,8 @@ func (s *selector) selectFiles() bool {
 			s.out.Files[name] = s.Files[name]
 			delete(s.out.Excluded, name)
 		}
-		// Only supplied JSON Schema documents participate in the URI
-		// index. A duplicate identifier provides no unique resolution.
-		if s.Type == "json-schema" && strings.HasSuffix(name, ".json") {
-			var doc struct {
-				ID string `json:"$id"`
-			}
-			if json.Unmarshal([]byte(s.Files[name]), &doc) == nil && doc.ID != "" {
-				id, err := url.Parse(doc.ID)
-				if err != nil || !id.IsAbs() || id.Fragment != "" || id.User != nil {
-					return s.fail("invalid-id", name+"#/$id", doc.ID, nil)
-				}
-				if _, found := s.ids[id.String()]; found {
-					return s.fail("duplicate-id", name+"#/$id", doc.ID, nil)
-				}
-				s.ids[id.String()] = name
-			}
+		if !s.indexID(name, s.Files[name]) {
+			return false
 		}
 	}
 	if !s.visit(s.Entrypoint, "entrypoint", "", "", nil) {
@@ -187,15 +202,23 @@ func (s *selector) selectFiles() bool {
 // Select resolves the document closure entirely in memory. A URI identifies
 // a supplied document. It never grants permission to download one.
 func Select(in Source) Selection {
-	return selectSource(in).out
+	return selectSource(in, nil).out
 }
 
-func selectSource(in Source) *selector {
+// SelectLocal follows references using the same offline policy as Select.
+// It opens only validated schema paths reached from the supplied entrypoint.
+// No URI or directory listing can expand that set into unrelated files.
+func SelectLocal(in Source, load func(string) (string, error)) (Selection, error) {
+	s := selectSource(in, load)
+	return s.out, s.loadErr
+}
+
+func selectSource(in Source, load func(string) (string, error)) *selector {
 	s := &selector{
-		Source: in,
-		ids:    make(map[string]string),
-		docs:   make(map[string]any),
-		out:    Selection{Files: map[string]string{}, Resolved: map[string]string{}, Excluded: map[string]string{}},
+		Source: in, load: load,
+		ids:  make(map[string]string),
+		docs: make(map[string]any),
+		out:  Selection{Files: map[string]string{}, Resolved: map[string]string{}, Excluded: map[string]string{}},
 	}
 	if !s.selectFiles() {
 		s.out.Files, s.out.Resolved = nil, nil
@@ -209,11 +232,23 @@ func (s *selector) visit(name, role, location, raw string, chain []string) bool 
 	}
 	data, ok := s.Files[name]
 	chain = append(chain, name)
-	if !ok || !safePath(name) || !validRole(name, role) || !s.allowed(name) {
+	if !safePath(name) || !validRole(name, role) || !s.allowed(name) {
 		return s.fail("unavailable-reference", location, raw, chain)
 	}
 	if len(chain) > 128 {
 		return s.fail("reference-depth", location, raw, chain)
+	}
+	if !ok {
+		if s.load == nil {
+			return s.fail("unavailable-reference", location, raw, chain)
+		}
+		data, s.loadErr = s.load(name)
+		if s.loadErr != nil {
+			return s.fail("unavailable-reference", location, raw, chain)
+		}
+		if !s.indexID(name, data) {
+			return false
+		}
 	}
 	parse := bundle.Parse
 	if strings.HasSuffix(name, ".json") {
@@ -267,6 +302,18 @@ func (s *selector) walk(value any, file, ptr string, base *url.URL, chain []stri
 				return s.fail("invalid-reference", where, "", chain)
 			}
 			target := s.resolve(file, raw, base)
+			// When a JSON Schema defines a URI base, a relative reference
+			// can use a local file only if its declared identifier matches
+			// the resolved URI. Never turn a remote URI into a path.
+			if target == "" && base != nil && s.load != nil {
+				candidate := s.resolve(file, raw, nil)
+				if candidate != "" && IsSchemaPath(candidate) && s.visit(candidate, "reference", where, raw, chain) {
+					resolved := s.resolve(file, raw, base)
+					if resolved == candidate {
+						target = resolved
+					}
+				}
+			}
 			if target == "" {
 				return s.fail("unavailable-reference", where, raw, chain)
 			}

@@ -59,11 +59,12 @@ func LintWorkspace(dir, name string) ([]types.LintResult, error) {
 			continue
 		}
 		prefix := path.Join(".contractual/contracts", c.Name) + "/"
-		src := artifacts.Source{Type: c.Type, Entrypoint: c.Entrypoint, Files: map[string]string{}}
-		for file, data := range w.files {
-			if relative, ok := strings.CutPrefix(file, prefix); ok {
-				src.Files[relative] = string(data.Data)
-			}
+		if c.Source != "" {
+			prefix = ""
+		}
+		src, err := w.documentSource(c)
+		if err != nil {
+			return nil, err
 		}
 		selected := artifacts.Select(src)
 		if selected.Problem != "" {

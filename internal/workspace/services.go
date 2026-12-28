@@ -43,7 +43,7 @@ func parseConfig(data []byte) (map[string]any, error) {
 		}
 	}
 	if _, legacy := config["contracts"].([]any); legacy {
-		return nil, errors.New("legacy contracts list detected, use 'contractual status' for this project")
+		return nil, errors.New("legacy contracts list detected, preserve your originals, remove the old contracts list and run contractual project init")
 	}
 	return config, nil
 }
@@ -95,7 +95,8 @@ func parseServices(config map[string]any) ([]Service, error) {
 
 var scopedPackage = regexp.MustCompile(`^@[a-z0-9~-][a-z0-9._~-]*/[a-z0-9~-][a-z0-9._~-]*$`)
 
-func validPackageName(name string) bool {
+// ValidPackageName reports whether a package can be registered for publication.
+func ValidPackageName(name string) bool {
 	return len(name) <= 214 && scopedPackage.MatchString(name)
 }
 
@@ -131,7 +132,7 @@ func (s Service) validateRefs(field string, refs []string, local map[string]bool
 		}
 		seen[ref] = true
 		if field == "consumes" && strings.HasPrefix(ref, "@") {
-			if !validPackageName(ref) {
+			if !ValidPackageName(ref) {
 				return fmt.Errorf("service %q consumes invalid scoped npm package %q", s.Name, ref)
 			}
 		} else if !local[ref] {

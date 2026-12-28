@@ -4,6 +4,39 @@ Feature: Start a workspace and add local contracts
   Background:
     Given the native CLI runs without Node or npm in a clean checkout
 
+  @C01 @C03
+  Scenario Outline: Select one existing source and add the other later
+    Given a project containing Payments with nested references and an Orders JSON Schema
+    When I run "contractual <command>" without arguments
+    Then I can select Payments without registering Orders or moving a file
+    When I accept the suggested name and version and choose Git-only with Payments as provider
+    Then the preview lists only the configuration, version and initial changeset
+    When I confirm the plan
+    Then Payments references its original entrypoint and no source files or application metadata changed
+    And the initial changeset requests approval at exactly 2.4.0
+    When I add the original Orders schema at 1.8.2 with npm enabled
+    Then both contracts are registered and the Payments version and intent are unchanged
+    But no snapshots or second copies of the schemas exist
+
+    Examples:
+      | command      |
+      | init         |
+      | project init |
+
+  @C01
+  Scenario: Cancel registration before any metadata exists
+    Given a project containing Payments with nested references and an Orders JSON Schema
+    When I choose both documents and cancel the complete plan
+    Then every file and directory is unchanged
+
+  @C01
+  Scenario: Inspect discovery and the plan from an unattended agent
+    Given a project containing Payments with nested references and an Orders JSON Schema
+    When I request discovery as JSON
+    Then both original entrypoints appear as candidates
+    When I preview a registration for only Payments with explicit inputs
+    Then the machine-readable plan names the source and the initial intent without writing anything
+
   @C01
   Scenario: Initialize Payments without opting into publication
     Given the application already has a root package.json

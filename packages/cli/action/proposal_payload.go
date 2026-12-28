@@ -38,10 +38,10 @@ func (w *revisionWorkspace) options(name string) (distributionOptions, error) {
 
 // Use the same mapping and offline selection for reviews and proposals.
 // Only data intended for consumers participates in the reviewed digest.
-func (w *revisionWorkspace) payload(c workspace.Contract) (artifacts.Payload, error) {
+func (w *revisionWorkspace) documentSource(c workspace.Contract) (artifacts.Source, error) {
 	opts, err := w.options(c.Name)
 	if err != nil {
-		return artifacts.Payload{}, err
+		return artifacts.Source{}, err
 	}
 	source := artifacts.Source{Type: c.Type, Entrypoint: c.Entrypoint, Mappings: opts.Documentation, Files: make(map[string]string)}
 	prefix := path.Join(".contractual/contracts", c.Name) + "/"
@@ -49,6 +49,23 @@ func (w *revisionWorkspace) payload(c workspace.Contract) (artifacts.Payload, er
 		if file, found := strings.CutPrefix(name, prefix); found {
 			source.Files[file] = string(data.Data)
 		}
+	}
+	if c.Source != "" {
+		original, ok := w.sources[c.Name]
+		if !ok || original.Entrypoint != c.Source {
+			return artifacts.Source{}, errors.New("missing original contract source")
+		}
+		if err := original.Include(source.Files); err != nil {
+			return artifacts.Source{}, err
+		}
+	}
+	return source, nil
+}
+
+func (w *revisionWorkspace) payload(c workspace.Contract) (artifacts.Payload, error) {
+	source, err := w.documentSource(c)
+	if err != nil {
+		return artifacts.Payload{}, err
 	}
 	return artifacts.Project(source, c.Name, c.Version)
 }

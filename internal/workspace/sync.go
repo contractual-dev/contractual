@@ -49,7 +49,7 @@ func managedVersions(root fs.FS, dir string, contract *Contract, syncVersion boo
 	data, err := regularFile(root, filename)
 	if err == nil {
 		var manifest map[string]json.RawMessage
-		if json.Unmarshal(data, &manifest) != nil || json.Unmarshal(manifest["name"], &contract.PackageName) != nil || !validPackageName(contract.PackageName) {
+		if json.Unmarshal(data, &manifest) != nil || json.Unmarshal(manifest["name"], &contract.PackageName) != nil || !ValidPackageName(contract.PackageName) {
 			return nil, &Problem{"invalid-package", filename, "expected a scoped npm package name"}
 		}
 		var version string

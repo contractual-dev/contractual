@@ -5,6 +5,27 @@ package arguments
 // Help returns the CLI help text for a registered command path.
 func Help(command string) string { return helpText[command] }
 
+const setupHelp = ` [options]
+
+Discover OpenAPI and JSON Schema files and register selected sources in place.
+A bare command prompts for names, versions, npm opt-in and a final confirmation.
+Use --dry-run --format json without a path to list candidates.
+
+Options:
+  -n, --name <name>            Contract name
+  -p, --path <path>            Repository-relative source document
+  --initial-version <version>  Initial contract version
+  --package-name <name>        Opt in to npm with a scoped package name
+  --provider <service>         Declare the service providing this contract
+  --dry-run                    Preview the plan without writing files
+  --format <format>            text or json (noninteractive)
+  -y, --yes                    Apply explicit inputs without prompting
+  -h, --help                   display help for command
+
+Unattended setup requires --name, --initial-version and --path unless the
+source is already in .contractual/contracts/<name>/, where --path is optional.
+`
+
 // Keep the current command usage, flag spelling and wrapping stable.
 var helpText = map[string]string{
 	"changeset apply": `Usage: contractual changeset apply [-y] [--format text|json]
@@ -85,17 +106,7 @@ Commands:
   status              Show current versions and pending changesets
   help [command]      display help for command
 `,
-	"init": `Usage: contractual init [options]
-
-Initialize Contractual in this repository
-
-Options:
-  -V, --initial-version <version>  Initial version for contracts
-  --versioning <mode>              Versioning mode: independent, fixed
-  -y, --yes                        Skip prompts and use defaults
-  --force                          Reinitialize existing project
-  -h, --help                       display help for command
-`,
+	"init": "Usage: contractual init" + setupHelp,
 	"project": `Usage: contractual project [options] [command]
 
 Initialize or inspect the current project
@@ -108,17 +119,7 @@ Commands:
   status [options]  Inspect local contracts and service references
   help [command]    display help for command
 `,
-	"project init": `Usage: contractual project init [options]
-
-Register the first contract in .contractual/contracts/<name>
-
-Options:
-  -n, --name <name>            Contract directory name
-  --initial-version <version>  Initial version (required with --yes)
-  --package-name <name>        Opt in to npm with a scoped package name
-  -y, --yes                    Skip prompts
-  -h, --help                   display help for command
-`,
+	"project init": "Usage: contractual project init" + setupHelp,
 	"project status": `Usage: contractual project status [options]
 
 Inspect local contracts and service references
@@ -145,22 +146,7 @@ Commands:
   list [options] [name]     List contracts (optionally filter by name)
   help [command]            display help for command
 `,
-	"contract add": `Usage: contractual contract add [options]
-
-Register a local contract in .contractual/contracts/<name>
-Legacy projects use --path, --type and --skip-validation.
-
-Options:
-  -n, --name <name>            Contract name
-  -t, --type <type>            Contract type: openapi, asyncapi, json-schema,
-                               odcs
-  -p, --path <path>            Path to spec file
-  --initial-version <version>  Initial version (required with --yes in a workspace)
-  --package-name <name>        Opt in to npm with a scoped package name
-  --skip-validation            Skip spec validation
-  -y, --yes                    Skip prompts and use defaults
-  -h, --help                   display help for command
-`,
+	"contract add": "Usage: contractual contract add" + setupHelp,
 	"contract diff": `Usage: contractual contract diff [options] <name>
 
 Compare working files with this contract's latest approval on the release branch.

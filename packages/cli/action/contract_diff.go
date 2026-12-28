@@ -190,6 +190,9 @@ func workingContracts(dir string) (*revisionWorkspace, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := w.captureSources(budget, func(entry string) (workspace.Source, error) { return workspace.ReadSource(root.FS(), entry) }); err != nil {
+		return nil, err
+	}
 	project, issue := workspace.Inspect(w.files)
 	if issue != nil {
 		return nil, issue
@@ -199,16 +202,9 @@ func workingContracts(dir string) (*revisionWorkspace, error) {
 }
 
 func comparisonDocument(w *revisionWorkspace, c workspace.Contract) (any, error) {
-	options, err := w.options(c.Name)
+	source, err := w.documentSource(c)
 	if err != nil {
 		return nil, err
-	}
-	source := artifacts.Source{Type: c.Type, Entrypoint: c.Entrypoint, Mappings: options.Documentation, Files: map[string]string{}}
-	prefix := path.Join(".contractual/contracts", c.Name) + "/"
-	for file, data := range w.files {
-		if rel, ok := strings.CutPrefix(file, prefix); ok {
-			source.Files[rel] = string(data.Data)
-		}
 	}
 	source.Manifest = source.Files["package.json"]
 	doc, err := artifacts.ResolveDocument(source)

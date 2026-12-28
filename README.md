@@ -4,7 +4,7 @@
 
 **Catch breaking changes in OpenAPI and JSON Schema before merge. Version and release each contract independently.**
 
-Contractual is an open-source schema lifecycle manager. Its CLI and GitHub Action compare schemas with reviewed snapshots, suggest version bumps and generate changelogs.
+Contractual is an open-source schema lifecycle manager. Its CLI and GitHub Action compare OpenAPI and JSON Schema with approved Git revisions, suggest version bumps and generate changelogs.
 
 [Getting started](#getting-started) · [GitHub Actions](#github-actions) · [Documentation](https://contractual.dev/) · [How we build Contractual](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
@@ -20,11 +20,11 @@ A coding agent updates the Orders handler, its tests and the OpenAPI document to
 The schema still passes lint. It now allows `{"id":"o-123"}`. The deployed Checkout client throws when it reads `order.items.length`.
 
 ```console
-$ contractual diff
-orders: 1 change(s) (1 breaking) — suggested bump: major
+$ contractual contract diff orders-api
+Compatible false Suggested bump major
 ```
 
-[Try the Checkout client](https://contractual.dev/#verification) · [Run the full Orders example](https://contractual.dev/getting-started/quickstart/)
+[Try the Checkout client](https://contractual.dev/#verification) · [Run the full Orders example](https://contractual.dev/getting-started/)
 
 ## Getting started
 
@@ -83,34 +83,48 @@ paths:
 
 </details>
 
-Run these commands in a directory containing your OpenAPI or JSON Schema files. Record the accepted version **before** editing. Replace `1.0.0` with your starting version.
+### Register your first contract
+
+These steps target the **next beta**. Use the [preview installation instructions](https://contractual.dev/getting-started/installation/). Check that `contractual project init --help` includes `--path` and `--dry-run`.
+
+From your Git repository root, run
 
 ```sh
-contractual init --yes --initial-version 1.0.0
+contractual project init
+```
+
+Choose one or more existing OpenAPI or JSON Schema files. Confirm the contract names, starting versions and optional npm packages. Review the file changes before confirming. For the Orders example, choose `orders.openapi.yaml`, accept `orders-api` and `1.0.0`, and decline npm.
+
+Contractual records each source path in `contractual.yaml`, saves its version under `.contractual/contracts/` and writes an initial changeset. Your application and Contractual keep using the same document. Run `contractual contract add` to register a second contract. The short command `contractual init` uses the same workspace setup.
+
+For automation, preview discovery and supply the selected file explicitly. Run this **instead of** the interactive setup.
+
+```sh
+contractual project init --dry-run --format json
+contractual project init --path orders.openapi.yaml --name orders-api --initial-version 1.0.0 --yes
 contractual contract list
-contractual lint
 ```
 
-Review the detected contracts. Commit `contractual.yaml` and `.contractual/` alongside the schemas. Each contract has its own snapshot and version, so an API and an event in the same monorepo can ship independently.
+### Review your first change
 
-Edit the schema. For Orders, replace `required: [id, items]` with `required: [id]`. Keep the `items` property.
+Commit the source, `contractual.yaml` and `.contractual/` together. The first Version Contracts PR proposes the selected version without incrementing it. Its approval establishes the baseline. [Try the whole workflow locally](https://contractual.dev/getting-started/) with a local Git remote.
+
+For an immediate comparison with your registration commit, change `required: [id, items]` to `required: [id]` in the original file. Keep the `items` property. Run
 
 ```sh
-contractual lint
-contractual diff
-contractual breaking
+contractual contract lint orders-api
+contractual contract diff orders-api --since HEAD
+contractual contract breaking orders-api --since HEAD
 ```
 
-For this edit, `contractual breaking` exits with code `1`. Restore the requirement to stay compatible. For an intentional change, create a changeset, add migration notes to the generated Markdown file and preview the release.
+The compatibility check exits with code `1`. After the first approval, omit `--since HEAD` to compare against that approval. Record an intentional change and explain how callers can adapt.
 
 ```sh
-contractual changeset
-contractual version --dry-run
+contractual changeset add --contract orders-api --bump major --message "Orders may omit items. Check for the field before reading its length."
+contractual changeset plan
 ```
 
-For Orders, the proposed version is `2.0.0`. The dry run leaves the snapshot and version unchanged.
-
-[Check an event payload with JSON Schema](https://contractual.dev/recipes/json-schema-events/) · [Manage multiple contracts](https://contractual.dev/recipes/monorepo/)
+With `1.0.0` approved, the plan proposes `2.0.0`. [Manage multiple contracts](https://contractual.dev/recipes/multiple-contracts/).
 
 ## GitHub Actions
 
@@ -124,7 +138,7 @@ The [check and release workflows](https://contractual.dev/github-action/setup/) 
   <a href="https://github.com/contractual-dev/example-openapi/pull/2#issuecomment-4146911118"><img src="docs/images/petstore-check.jpg" width="680" alt="Petstore passes lint. The PR report flags the removed /pets/{petId} path as breaking and recommends a major version bump." /></a>
 </p>
 
-A changeset records the release decision and migration notes. The Action can create a missing changeset on a writable branch in the same repository. A changeset alone won't turn a failed compatibility check green.
+A changeset records the release decision and migration notes. A changeset alone won't turn a failed compatibility check green.
 
 ### 2. Review the release
 
@@ -134,7 +148,7 @@ After the change merged, Contractual opened [Version Contracts PR #3](https://gi
   <a href="https://github.com/contractual-dev/example-openapi/pull/3"><img src="docs/images/petstore-version.jpg" width="680" alt="Version Contracts proposes a major bump from Petstore 1.1.0 to 2.0.0 for the removed path." /></a>
 </p>
 
-With releases enabled, merging the version PR creates a Git tag and a GitHub Release. [Download `petstore.yaml` from the 2.0.0 release](https://github.com/contractual-dev/example-openapi/releases/tag/petstore%402.0.0).
+In the upcoming beta the approved commit identifies the group. Publication is a separate step. The optional finalizer uses an existing verified group tag to create a GitHub Release.
 
 ## Verification in the agentic era
 
@@ -142,13 +156,13 @@ With releases enabled, merging the version PR creates a Git tag and a GitHub Rel
 
 ```sh
 # Give the reviewer a machine-readable diff
-contractual diff --format json
+contractual contract diff orders-api --format json
 
 # Check compatibility independently in CI
-contractual breaking
+contractual contract breaking orders-api
 ```
 
-Keep the accepted snapshot unchanged until version review. The check needs no language model. It tells you that Orders may omit `items`. To verify that Checkout fails, run its parser against `{"id":"o-123"}`.
+The check needs no language model. It tells you that Orders may omit `items`. To verify that Checkout fails, run its parser against `{"id":"o-123"}`.
 
 [Review a change made by a coding agent](https://contractual.dev/concepts/coding-agents/)
 
@@ -158,7 +172,8 @@ We want teams to manage contracts as dependencies. If Checkout uses Orders `1.4.
 
 - **Available today** — compare local snapshots and attach schemas to GitHub Releases.
 - **Native delivery** — prebuilt cross-platform binaries, with Homebrew and a shell installer available after release promotion.
-- **Planned** — GitHub Packages, version resolution, contract retrieval for agents and a GitHub App that reports potential impact on declared consumers.
+- **Next beta** — in-place setup, Git approvals, GitHub Packages, contract retrieval for agents and reports on declared consumers.
+- **Planned** — an installable GitHub App.
 - **Exploring** — manifests and lockfiles, automated upgrade PRs, additional registry adapters, MCP and agent skills.
 
 [Read the full roadmap](ROADMAP.md)

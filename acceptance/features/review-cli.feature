@@ -19,14 +19,13 @@ Feature: Keep command discovery and existing automation usable
   Scenario Outline: Existing automation can still call <legacy>
     Given the reviewed legacy invocation for "<legacy>" with its supported flags and inputs
     When I invoke that spelling on the candidate
-    Then it performs the same operation as "<current>"
+    Then the regression for "<current>" retains its recorded behavior
     And its exit behavior and machine output retain the legacy contract
     And where --json was supported, stdout remains valid legacy JSON without a deprecation message
 
-    @J1 @C01 @C02 @C06
+    @J1 @C02 @C06
     Examples: Workspace commands
       | legacy | current        |
-      | init   | project init   |
       | status | project status |
       | lint   | contract lint  |
 

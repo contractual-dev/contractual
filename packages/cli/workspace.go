@@ -306,6 +306,13 @@ func (c *localCommand) versioning(name string) error {
 	if len(c.findings) > 0 {
 		return nil
 	}
+	printMember := func(m action.WorkspaceMember) {
+		if m.Requested == workspace.Initial {
+			c.Output.Println(m.Name, "initial", m.Version)
+			return
+		}
+		c.Output.Println(m.Name, m.Prior, "->", m.Version)
+	}
 	previewed := false
 	if apply {
 		legacy := c.Command == "version"
@@ -326,7 +333,7 @@ func (c *localCommand) versioning(name string) error {
 		options := prompts.Options{Yes: c.Bool("yes") || c.Bool("json"), Interactive: !legacy}
 		if p.ShouldPrompt(options) && (!legacy || len(plan.Edits) > 0 || state.Exit) {
 			for _, member := range plan.Contracts {
-				c.Output.Println(member.Name, member.Prior, "->", member.Version)
+				printMember(member)
 			}
 			previewed = true
 			question := "Apply changesets?"
@@ -385,7 +392,7 @@ func (c *localCommand) versioning(name string) error {
 	}
 	if c.String("format") != "json" && !previewed {
 		for _, m := range plan.Contracts {
-			c.Output.Println(m.Name, m.Prior, "->", m.Version)
+			printMember(m)
 		}
 	}
 	return nil

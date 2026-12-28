@@ -8,10 +8,10 @@ Feature: Keep a contract's declared version in step with its release
     Scenario: Register a draft API at its agreed starting version
       Given the project has no contracts or recorded versions
       And specs/api.yaml is an OpenAPI document declaring 0.0.0
-      When I add it as my-api with initial version 1.0.0, automatic confirmation and validation skipped
+      When I register my-api at 1.0.0 without changing the service document
       Then the command succeeds
-      And specs/api.yaml declares info.version 1.0.0
-      And the new snapshot my-api.yaml also declares info.version 1.0.0
+      And specs/api.yaml still declares info.version 0.0.0
+      And only the contract metadata records version 1.0.0
 
     @R21-15
     Scenario: Apply a first major release when no version has been recorded

@@ -36,7 +36,7 @@ func OpenForSetup(root *os.Root, name string) (*os.Root, []string, error) {
 	if !slices.ContainsFunc(project.Contracts, func(contract Contract) bool { return contract.Name == name }) {
 		return nil, nil, fmt.Errorf("contract directory %s not found", dir)
 	}
-	contract, problem := source(root.FS(), name, overrides[name].entrypoint)
+	contract, problem := source(root.FS(), name, overrides[name])
 	if problem != nil {
 		return nil, nil, problem
 	}
@@ -50,6 +50,9 @@ func OpenForSetup(root *os.Root, name string) (*os.Root, []string, error) {
 		}
 	}
 	filename := path.Join(dir, contract.Entrypoint)
+	if contract.Source != "" {
+		filename = contract.Source
+	}
 	data, err := regularFile(root.FS(), filename)
 	if err != nil {
 		return nil, nil, err
@@ -77,7 +80,7 @@ func Register(dir *os.Root, version, packageName string) error {
 	if _, err := semver.StrictNewVersion(version); err != nil {
 		return fmt.Errorf("expected a valid semantic version, got %q", version)
 	}
-	if packageName != "" && !validPackageName(packageName) {
+	if packageName != "" && !ValidPackageName(packageName) {
 		return fmt.Errorf("expected a scoped npm package name, got %q", packageName)
 	}
 	if err := createMetadata(dir, "version.json", map[string]string{"version": version}); err != nil {

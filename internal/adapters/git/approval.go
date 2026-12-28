@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/contractual-dev/contractual/internal/releases"
+	"github.com/contractual-dev/contractual/internal/workspace"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -28,6 +29,7 @@ type Policy struct {
 	} `yaml:"release"`
 	Contracts map[string]struct {
 		Documentation map[string]string `yaml:"documentation"`
+		Source        string            `yaml:"source"`
 	} `yaml:"contracts"`
 }
 
@@ -167,6 +169,35 @@ func (h History) VerifyTag(ctx context.Context, a releases.Approval) error {
 	return nil
 }
 
+// SourceAt reads only the selected document and its reachable schema files
+// at an immutable commit. Never let Git resolve a path through a symlink,
+// a submodule, a checkout filter or a replacement object.
+func (h History) SourceAt(ctx context.Context, sha, entry string) (workspace.Source, error) {
+	if !objectID.MatchString(sha) {
+		return workspace.Source{}, errors.New("invalid source revision")
+	}
+	return workspace.LoadSource(entry, func(file string) ([]byte, error) {
+		row, err := h.read(ctx, "ls-tree", "--full-tree", "-lz", sha, "--", file)
+		if err != nil {
+			return nil, err
+		}
+		header, actual, ok := strings.Cut(string(row), "\t")
+		fields := strings.Fields(header)
+		if !ok || actual != file+"\x00" || len(fields) != 4 || (fields[0] != "100644" && fields[0] != "100755") || fields[1] != "blob" || !objectID.MatchString(fields[2]) {
+			return nil, errors.New("expected one regular Git blob")
+		}
+		size, err := strconv.Atoi(fields[3])
+		if err != nil || size < 0 || size > 8<<20 {
+			return nil, errors.New("schema exceeds size limit")
+		}
+		data, err := h.read(ctx, "cat-file", "blob", fields[2])
+		if err != nil || len(data) != size {
+			return nil, errors.New("cannot read contract source")
+		}
+		return data, nil
+	})
+}
+
 // ContractFiles uses only Git blobs from the immutable approval. Never follow
 // symlinks, consult the current index or run checkout filters.
 func (h History) ContractFiles(ctx context.Context, sha, name string) (map[string]string, error) {
@@ -200,6 +231,19 @@ func (h History) ContractFiles(ctx context.Context, sha, name string) (map[strin
 			return nil, errors.New("cannot read approved file")
 		}
 		files[rel] = string(data)
+	}
+	cfg, err := h.PolicyAt(ctx, sha)
+	if err != nil {
+		return nil, err
+	}
+	if entry := cfg.Contracts[name].Source; entry != "" {
+		source, err := h.SourceAt(ctx, sha, entry)
+		if err != nil {
+			return nil, err
+		}
+		if err := source.Include(files); err != nil {
+			return nil, err
+		}
 	}
 	return files, nil
 }

@@ -19,6 +19,7 @@ import (
 const contractsDir = ".contractual/contracts"
 
 type Contract struct {
+	Source      string `json:"source,omitempty"`
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 	PackageName string `json:"packageName,omitempty"`
@@ -96,6 +97,19 @@ func layout(root fs.FS) (Project, map[string]contractOptions, *Problem) {
 			project.Contracts = append(project.Contracts, Contract{Name: entry.Name()})
 		}
 	}
+	seen := map[string]bool{}
+	for name, opt := range cfg.contracts {
+		if opt.source == "" {
+			continue
+		}
+		if seen[opt.source] {
+			return Project{}, nil, &Problem{"invalid-config", cfg.filename, "duplicate source " + opt.source}
+		}
+		seen[opt.source] = true
+		if !slices.ContainsFunc(project.Contracts, func(c Contract) bool { return c.Name == name }) {
+			return Project{}, nil, &Problem{"missing-version", cfg.filename, "missing metadata for " + name}
+		}
+	}
 	if err := validateServices(project.Services, project.Contracts); err != nil {
 		return Project{}, nil, &Problem{"invalid-config", cfg.filename, err.Error()}
 	}
@@ -103,6 +117,7 @@ func layout(root fs.FS) (Project, map[string]contractOptions, *Problem) {
 }
 
 type contractOptions struct {
+	source      string
 	entrypoint  string
 	syncVersion bool
 }
@@ -156,6 +171,13 @@ func readConfig(root fs.FS) (config, *Problem) {
 					}
 					options.syncVersion = enabled
 				}
+				if raw, exists := fields["source"]; exists {
+					original, ok := raw.(string)
+					if !ok || original == "" || options.entrypoint != "" || options.syncVersion {
+						return config{}, &Problem{"invalid-config", filename, "contracts." + name + ".source requires a path without entrypoint or syncVersion"}
+					}
+					options.source = original
+				}
 				cfg.contracts[name] = options
 			}
 		}
@@ -202,7 +224,8 @@ func ResolveEntrypoint(candidates []string, override string) (string, string, er
 	return override, "openapi", nil
 }
 
-func source(root fs.FS, name, override string) (Contract, *Problem) {
+func source(root fs.FS, name string, options contractOptions) (Contract, *Problem) {
+	override := options.entrypoint
 	dir := path.Join(contractsDir, name)
 	files, err := fs.ReadDir(root, dir)
 	if err != nil {
@@ -217,6 +240,16 @@ func source(root fs.FS, name, override string) (Contract, *Problem) {
 			candidates = append(candidates, file.Name())
 		}
 	}
+	if options.source != "" {
+		if len(candidates) != 0 {
+			return Contract{}, &Problem{"ambiguous-entrypoint", dir, "source conflicts with a managed entrypoint"}
+		}
+		src, err := ReadSource(root, options.source)
+		if err != nil {
+			return Contract{}, &Problem{"invalid-source", options.source, err.Error()}
+		}
+		return Contract{Name: name, Source: options.source, Entrypoint: src.Entrypoint, Type: src.Type}, nil
+	}
 	entry, kind, err := ResolveEntrypoint(candidates, override)
 	if err != nil {
 		code := "missing-entrypoint"
@@ -229,7 +262,7 @@ func source(root fs.FS, name, override string) (Contract, *Problem) {
 }
 
 func discover(root fs.FS, name string, options contractOptions) (Contract, []FieldEdit, *Problem) {
-	contract, problem := source(root, name, options.entrypoint)
+	contract, problem := source(root, name, options)
 	if problem != nil {
 		return Contract{}, nil, problem
 	}

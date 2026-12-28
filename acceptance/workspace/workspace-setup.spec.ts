@@ -74,7 +74,9 @@ function expectUnattended(project: Project) {
 async function declineNpm(project: Project, answer: string) {
   project.answer(answer);
   await project.prompt(/\bnpm\b.*(?:\?|[yn]\/[yn])/i);
-  await project.complete('n');
+  project.answer('n');
+  await project.prompt(/Apply changes/);
+  await project.complete('y');
 }
 
 function listed(project: Project) {
@@ -97,6 +99,26 @@ function providePaymentsDocument(project: Project) {
   writeOriginals(project, payments);
 }
 
+const orderSchema = 'schemas/order.schema.json';
+const paymentSource = 'services/payments/openapi.yaml';
+const registration = [
+  '--name', payments, '--path', paymentSource, '--initial-version', '2.4.0',
+];
+const paymentsIntent = '.contractual/changesets/initial-payments-api.md';
+
+function serviceSources(project: Project) {
+  writeFileSync(join(project.dir, 'package.json'), appManifest);
+  for (const [name, body] of Object.entries(originals(payments))) {
+    const location = join(project.dir, 'services/payments', name);
+    mkdirSync(dirname(location), { recursive: true });
+    writeFileSync(location, body);
+  }
+  mkdirSync(join(project.dir, 'schemas'));
+  writeFileSync(join(project.dir, orderSchema), '{"type":"object"}');
+  expect(existsSync(join(project.dir, '.contractual'))).toBe(false);
+  expect(existsSync(join(project.dir, 'contractual.yaml'))).toBe(false);
+}
+
 Feature(
   base,
   'acceptance/features/workspace-setup.feature',
@@ -106,6 +128,140 @@ Feature(
         project.init();
       });
     });
+
+    for (const example of Examples('Select one existing source and add the other later')) {
+      test(...example, async ({ Given, When, Then, And, But, row, project }) => {
+        await Given('a project containing Payments with nested references and an Orders JSON Schema', () =>
+          serviceSources(project)
+        );
+        await When(`I run "contractual ${row.command}" without arguments`, () => {
+          project.begin(row.command.split(' '));
+        });
+        await Then('I can select Payments without registering Orders or moving a file', async () => {
+          await project.prompt(/1\. schemas\/order\.schema\.json/);
+          await project.prompt(/2\. services\/payments\/openapi\.yaml/);
+          project.answer('2');
+          await project.prompt(/Contract name.*payments-api/);
+          expect(existsSync(join(project.dir, '.contractual'))).toBe(false);
+        });
+        await When('I accept the suggested name and version and choose Git-only with Payments as provider', async () => {
+          project.answer('');
+          await project.prompt(/Initial version.*2\.4\.0/);
+          project.answer('');
+          await project.prompt(/Set up npm/);
+          project.answer('n');
+          await project.prompt(/Provider service/);
+          project.answer('payments');
+        });
+        await Then('the preview lists only the configuration, version and initial changeset', async () => {
+          await project.prompt(/contractual\.yaml[\s\S]*payments-api\/version\.json[\s\S]*initial-payments-api\.md/);
+          await project.prompt(/Apply changes/);
+          expect(existsSync(join(project.dir, '.contractual'))).toBe(false);
+          expect(existsSync(join(project.dir, 'contractual.yaml'))).toBe(false);
+        });
+        await When('I confirm the plan', () => project.complete('y'));
+        await Then('Payments references its original entrypoint and no source files or application metadata changed', () => {
+          expect(project.result.status, project.result.stderr).toBe(0);
+          const config = parse(readFileSync(join(project.dir, 'contractual.yaml'), 'utf8'));
+          expect(config.contracts).toEqual({ [payments]: { source: paymentSource } });
+          expect(config.services).toEqual([{ name: 'payments', provides: [payments] }]);
+          for (const [name, body] of Object.entries(originals(payments))) {
+            expect(readFileSync(join(project.dir, 'services/payments', name), 'utf8')).toBe(body);
+          }
+          expect(readFileSync(join(project.dir, 'package.json'), 'utf8')).toBe(appManifest);
+          expect(readFileSync(join(project.dir, orderSchema), 'utf8')).toBe('{"type":"object"}');
+          expectVersion(project, payments, '2.4.0');
+        });
+        const intent = '---\npayments-api: initial\n---\nRegister payments-api at 2.4.0.\n';
+        await And('the initial changeset requests approval at exactly 2.4.0', () => {
+          expect(readFileSync(join(project.dir, paymentsIntent), 'utf8')).toBe(intent);
+        });
+        await When('I add the original Orders schema at 1.8.2 with npm enabled', () => {
+          project.run(['contract', 'add', '--path', orderSchema, '--name', orders, '--initial-version', '1.8.2', '--package-name', '@acme/orders-api', '--yes']);
+        });
+        await Then('both contracts are registered and the Payments version and intent are unchanged', () => {
+          expect(project.result.status, project.result.stderr).toBe(0);
+          expectVersion(project, payments, '2.4.0');
+          expect(readFileSync(join(project.dir, paymentsIntent), 'utf8')).toBe(intent);
+          expectVersion(project, orders, '1.8.2');
+          const listing = project.run(['contract', 'list']);
+          expect(listing.status, listing.stderr).toBe(0);
+          expect(listing.stdout).toContain('payments-api 2.4.0 Git-only');
+          expect(listing.stdout).toContain('orders-api 1.8.2 @acme/orders-api');
+        });
+        await But('no snapshots or second copies of the schemas exist', () => {
+          expect(readdirSync(path(project, payments, ''))).toEqual(['version.json']);
+          expect(readdirSync(path(project, orders, '')).sort()).toEqual(['package.json', 'version.json']);
+          expect(existsSync(join(project.dir, '.contractual/snapshots'))).toBe(false);
+          expect(existsSync(join(project.dir, '.contractual/versions.json'))).toBe(false);
+          project.expectOffline(3);
+        });
+      });
+    }
+
+    test(
+      ...Scenario('Cancel registration before any metadata exists'),
+      async ({ Given, When, Then, project }) => {
+        await Given('a project containing Payments with nested references and an Orders JSON Schema', () =>
+          serviceSources(project)
+        );
+        await When('I choose both documents and cancel the complete plan', async () => {
+          project.begin(['project', 'init']);
+          await project.prompt(/Select contracts/);
+          project.answer('all');
+          for (const name of ['order', payments]) {
+            await project.prompt(new RegExp('Contract name.*' + name));
+            project.answer('');
+            await project.prompt(/Initial version/);
+            project.answer('');
+            await project.prompt(/Set up npm/);
+            project.answer('n');
+            await project.prompt(/Provider service/);
+            project.answer('');
+          }
+          await project.prompt(/Apply changes/);
+          await project.complete('n');
+        });
+        await Then('every file and directory is unchanged', () => {
+          expect(project.result.stdout).toContain('Cancelled');
+          project.expectUnchanged();
+          project.expectOffline(1);
+        });
+      }
+    );
+
+    test(
+      ...Scenario('Inspect discovery and the plan from an unattended agent'),
+      async ({ Given, When, Then, project }) => {
+        await Given('a project containing Payments with nested references and an Orders JSON Schema', () =>
+          serviceSources(project)
+        );
+        const preview = ['project', 'init', '--dry-run', '--format', 'json'];
+        await When('I request discovery as JSON', () => {
+          project.run(preview);
+        });
+        await Then('both original entrypoints appear as candidates', () => {
+          expect(project.result.status, project.result.stderr).toBe(0);
+          expect(JSON.parse(project.result.stdout).candidates).toMatchObject([
+            { path: orderSchema, type: 'json-schema' },
+            { path: paymentSource, type: 'openapi', suggestedName: payments },
+          ]);
+        });
+        await When('I preview a registration for only Payments with explicit inputs', () => {
+          project.run([...preview, ...registration]);
+        });
+        await Then('the machine-readable plan names the source and the initial intent without writing anything', () => {
+          expect(project.result.status, project.result.stderr).toBe(0);
+          expect(JSON.parse(project.result.stdout)).toMatchObject({
+            applied: false, success: true,
+            contracts: [{ name: payments, source: paymentSource, version: '2.4.0' }],
+            files: ['contractual.yaml', '.contractual/contracts/payments-api/version.json', paymentsIntent],
+          });
+          project.expectUnchanged();
+          project.expectOffline(2);
+        });
+      }
+    );
 
     test(
       ...Scenario('Initialize Payments without opting into publication'),
