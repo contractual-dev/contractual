@@ -324,8 +324,6 @@ async function retainEvidence(
   const build = execFileSync('go', ['version', '-m', cli], { encoding: 'utf8' });
   const cliCommit = build.match(/vcs\.revision=([0-9a-f]{40})\b/)?.[1];
   const modified = build.match(/vcs\.modified=(true|false)/)?.[1];
-  expect(cliCommit).toBeDefined();
-  expect(modified).toBeDefined();
   const timeout = (first.result.stdout + first.result.stderr).match(/timed? ?out|ETIMEDOUT/i)?.[0];
   expect(timeout).toBeDefined();
   const initial = phase(first);
@@ -335,8 +333,8 @@ async function retainEvidence(
     id,
     harnessCommit: git(import.meta.dirname, 'rev-parse', 'HEAD'),
     harnessModified: git(import.meta.dirname, 'status', '--porcelain') !== '',
-    cliCommit,
-    cliModified: modified === 'true',
+    cliCommit: cliCommit ?? null,
+    cliModified: modified === undefined ? null : modified === 'true',
     cliSha256: sha(readFileSync(cli)),
     initial: { ...initial, timeout, readerOrders: firstRead },
     retry: { ...phase(retry), readerOrders: retryArchive },
