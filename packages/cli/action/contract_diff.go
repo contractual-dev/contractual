@@ -105,9 +105,10 @@ func CompareContract(dir, name, since string) (ContractComparison, error) {
 		}
 		// A modified constraint can disappear (e.g. a type widening).
 		// Never construct a link to a node that was not authored.
-		loc, ok := primary(f.Pointer)
+		followTerminal := f.Code == string(types.ChangeTypeMediaSchemaChanged)
+		loc, ok := primary(f.Pointer, followTerminal)
 		if !ok && f.Change == "modified" {
-			loc, ok = oldIndex(f.Pointer)
+			loc, ok = oldIndex(f.Pointer, followTerminal)
 		}
 		location := ""
 		if ok {

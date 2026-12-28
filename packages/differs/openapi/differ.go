@@ -54,8 +54,15 @@ func classifyOpenAPIChange(change types.RawChange, newSpec any, oldUsesNullable,
 	// A value must match exactly one branch. Adding or removing a type
 	// or enum value can make a previously overlapping value valid or vice versa.
 	typeSetChanged := change.Type == types.ChangeTypeTypeWidened || change.Type == types.ChangeTypeTypeNarrowed
-	if typeSetChanged && change.InCappedContains {
-		return types.SeverityBreaking
+	if change.InCappedContains {
+		// A bound changes how many items match. Either direction can cross
+		// maxContains, even if the predicate alone is more permissive.
+		switch change.Type {
+		case types.ChangeTypeTypeWidened, types.ChangeTypeTypeNarrowed,
+			types.ChangeTypeConstraintTightened, types.ChangeTypeConstraintLoosened,
+			types.ChangeTypeMinItemsIncreased, types.ChangeTypeMaxItemsDecreased:
+			return types.SeverityBreaking
+		}
 	}
 	if (typeSetChanged || strings.HasPrefix(string(change.Type), "enum-")) && oneOfPath.MatchString(change.Path) {
 		return types.SeverityBreaking

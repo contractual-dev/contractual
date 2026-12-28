@@ -384,10 +384,11 @@ func compareContract(scope string, c workspace.Contract, old, next *revisionWork
 			Scope: scope, Contract: c.Name, Category: change.Category,
 			Severity: change.Severity, Message: change.Message, Path: change.Path,
 		}
-		if loc, ok := oldIndex(change.Path); ok {
+		followTerminal := change.Category == string(types.ChangeTypeMediaSchemaChanged)
+		if loc, ok := oldIndex(change.Path, followTerminal); ok {
 			f.Before = &revisionLocation{old.sha, prefix + loc.Path, loc.Line, loc.Pointer}
 		}
-		if loc, ok := newIndex(change.Path); ok {
+		if loc, ok := newIndex(change.Path, followTerminal); ok {
 			f.After = &revisionLocation{next.sha, prefix + loc.Path, loc.Line, loc.Pointer}
 		}
 		if kind == types.ContractTypeOpenAPI {
