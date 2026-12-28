@@ -55,9 +55,9 @@ func TestLegacyCommandDispatch(t *testing.T) {
 		options  map[string]string
 		operands []string
 	}{
-		{[]string{"init", "--initial-version", "1.2.3", "-y"}, "init", map[string]string{"initial-version": "1.2.3", "yes": "true"}, nil},
-		{[]string{"init", "--versioning=fixed", "-y"}, "init", map[string]string{"versioning": "fixed", "yes": "true"}, nil},
-		{[]string{"contract", "add", "-nfoo", "-t", "openapi", "-p", "spec.yaml", "--skip-validation", "-y"}, "contract add", map[string]string{"name": "foo", "type": "openapi", "path": "spec.yaml", "skip-validation": "true", "yes": "true"}, nil},
+		{[]string{"init", "--initial-version", "1.2.3", "-y"}, "init", map[string]string{"format": "text", "initial-version": "1.2.3", "yes": "true"}, nil},
+		{[]string{"project", "init", "--dry-run", "--format=json"}, "project init", map[string]string{"dry-run": "true", "format": "json"}, nil},
+		{[]string{"contract", "add", "-nfoo", "-p", "spec.yaml", "--provider", "api", "-y"}, "contract add", map[string]string{"format": "text", "name": "foo", "path": "spec.yaml", "provider": "api", "yes": "true"}, nil},
 		{[]string{"contract", "list", "foo", "--json"}, "contract list", map[string]string{"json": "true"}, []string{"foo"}},
 		{[]string{"lint", "-corders"}, "lint", map[string]string{"contract": "orders", "format": "text"}, nil},
 		{[]string{"diff", "--format", "json", "--severity", "patch", "--verbose"}, "diff", map[string]string{"format": "json", "severity": "patch", "verbose": "true"}, nil},

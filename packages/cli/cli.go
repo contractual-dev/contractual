@@ -7,7 +7,6 @@ import (
 	"github.com/contractual-dev/contractual/packages/cli/action"
 	"github.com/contractual-dev/contractual/packages/cli/arguments"
 	"github.com/contractual-dev/contractual/packages/cli/commands"
-	"github.com/contractual-dev/contractual/packages/types"
 )
 
 // Run parses command-line arguments and executes the selected native command.
@@ -37,30 +36,55 @@ func Run(args []string, runtime commands.Runtime, version string) int {
 		return invocation.ExitCode
 	}
 
+	if invocation.String("format") == "json" && reportCommand(invocation.Command) {
+		return runReport(invocation, runtime)
+	}
+	return dispatch(invocation, runtime)
+}
+
+func dispatch(invocation arguments.Invocation, runtime commands.Runtime) int {
 	switch invocation.Command {
-	case "init":
-		return runtime.Init(commands.InitOptions{
+	case "contract lint", "contract sync", "contract remove", "package init", "changeset add", "changeset plan", "changeset apply":
+		return workspaceCommand(invocation, runtime)
+	case "version", "pre enter", "pre exit", "pre status":
+		if isWorkspace(runtime) {
+			return workspaceCommand(invocation, runtime)
+		}
+	case "release list", "release inspect", "release plan", "release publish", "release verify", "package export":
+		return runtime.Release(commands.ReleaseOptions{Command: invocation.Command, Operands: invocation.Operands, Format: invocation.String("format"), Output: invocation.String("output")})
+	}
+	switch invocation.Command {
+	case "init", "project init", "contract add":
+		for _, key := range []string{"path", "name", "package-name", "provider", "initial-version"} {
+			if value, set := invocation.Options[key]; set && value == "" {
+				runtime.Output.Errorln("Error: --" + key + " requires a value")
+				return 1
+			}
+		}
+		return runtime.Setup(commands.SetupOptions{
+			Command: invocation.Command, Operands: invocation.Operands,
+			Name: invocation.String("name"), Path: invocation.String("path"),
 			InitialVersion: invocation.String("initial-version"),
-			Versioning:     types.VersioningMode(invocation.String("versioning")),
-			Yes:            invocation.Bool("yes"),
-			Force:          invocation.Bool("force"),
+			PackageName:    invocation.String("package-name"),
+			Provider:       invocation.String("provider"),
+			Format:         invocation.String("format"), DryRun: invocation.Bool("dry-run"),
+			Yes: invocation.Bool("yes"),
 		})
-	case "contract add":
-		return runtime.ContractAdd(commands.ContractAddOptions{
-			Name:           invocation.String("name"),
-			Type:           types.ContractType(invocation.String("type")),
-			Path:           invocation.String("path"),
-			InitialVersion: invocation.String("initial-version"),
-			SkipValidation: invocation.Bool("skip-validation"),
-			Yes:            invocation.Bool("yes"),
-		})
+	case "contract diff", "contract breaking":
+		return compareContract(invocation, runtime)
+	case "contract context":
+		return contractContext(invocation, runtime)
 	case "contract list":
+		if len(invocation.Operands) > 1 || (invocation.String("format") != "" && invocation.String("format") != "text" && invocation.String("format") != "json") {
+			runtime.Output.Errorln("Expected contract list [name] [--format text|json]")
+			return 2
+		}
 		name := ""
 		if len(invocation.Operands) > 0 {
 			name = invocation.Operands[0]
 		}
 		return runtime.ContractList(commands.ContractListOptions{
-			Name: name, JSON: invocation.Bool("json"),
+			Name: name, JSON: invocation.Bool("json") || invocation.String("format") == "json",
 		})
 	case "lint":
 		return runtime.Lint(commands.LintOptions{
@@ -90,6 +114,13 @@ func Run(args []string, runtime commands.Runtime, version string) int {
 		return runtime.PreExit()
 	case "pre status":
 		return runtime.PreStatus()
+	case "project status":
+		return runtime.ProjectStatus(invocation.String("format"), invocation.Operands)
+	case "registry inspect", "registry diff", "registry list":
+		return runtime.Registry(commands.RegistryOptions{
+			Command: invocation.Command, Format: invocation.String("format"), Operands: invocation.Operands,
+			Locked: invocation.Bool("locked"), From: invocation.String("from"), To: invocation.String("to"),
+		})
 	case "status":
 		return runtime.Status()
 	default:

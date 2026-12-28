@@ -6,6 +6,7 @@ package arguments
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -61,39 +62,66 @@ var formatFlag = flagSpec{name: "format", argument: "format", defaultValue: "tex
 var yesFlag = flagSpec{name: "yes", short: "y"}
 var jsonFlag = flagSpec{name: "json"}
 
+var setupFlags = []flagSpec{
+	{name: "name", short: "n", argument: "name"},
+	{name: "initial-version", argument: "version"},
+	{name: "package-name", argument: "name"},
+	{name: "path", short: "p", argument: "path"},
+	{name: "provider", argument: "service"},
+	{name: "dry-run"}, formatFlag, yesFlag,
+}
+
 var commands = map[string]commandSpec{
 	"": {
 		flags:    []flagSpec{{name: "version", short: "V"}},
-		children: []string{"init", "contract", "lint", "diff", "breaking", "changeset", "version", "pre", "status"},
+		children: []string{"init", "project", "contract", "lint", "diff", "breaking", "changeset", "version", "pre", "package", "release", "registry", "status"},
 	},
-	"init": {flags: []flagSpec{
-		{name: "initial-version", short: "V", argument: "version"},
-		{name: "versioning", argument: "mode"},
-		yesFlag, {name: "force"},
+	"init":              {flags: setupFlags},
+	"project":           {children: []string{"init", "status"}},
+	"project init":      {flags: setupFlags},
+	"project status":    {flags: []flagSpec{formatFlag}},
+	"contract":          {children: []string{"add", "breaking", "context", "diff", "list", "lint", "remove", "sync"}},
+	"contract add":      {flags: setupFlags},
+	"contract diff":     {flags: []flagSpec{formatFlag, {name: "since", argument: "revision"}}},
+	"contract breaking": {flags: []flagSpec{formatFlag, {name: "since", argument: "revision"}}},
+	"contract context": {flags: []flagSpec{
+		{name: "commit", argument: "sha"}, {name: "digest", argument: "sha256"},
+		{name: "file", argument: "path"}, formatFlag, jsonFlag,
 	}},
-	"contract": {children: []string{"add", "list"}},
-	"contract add": {flags: []flagSpec{
-		{name: "name", short: "n", argument: "name"},
-		{name: "type", short: "t", argument: "type"},
-		{name: "path", short: "p", argument: "path"},
-		{name: "initial-version", argument: "version"},
-		{name: "skip-validation"}, yesFlag,
-	}},
-	"contract list": {flags: []flagSpec{jsonFlag}},
-	"lint":          {flags: []flagSpec{contractFlag, formatFlag, {name: "fail-on-warn"}}},
+	"contract list":   {flags: []flagSpec{jsonFlag, {name: "format", argument: "format"}}},
+	"contract lint":   {flags: []flagSpec{formatFlag, {name: "fail-on-warn"}}},
+	"contract remove": {flags: []flagSpec{{name: "destination", argument: "path"}}},
+	"contract sync":   {flags: []flagSpec{{name: "all"}}},
+	"package":         {children: []string{"init", "export"}},
+	"package init":    {flags: []flagSpec{yesFlag, {name: "package-name", argument: "name"}}},
+	"package export":  {flags: []flagSpec{formatFlag, {name: "output", argument: "path"}}},
+	"release":         {children: []string{"list", "inspect", "plan", "publish", "verify"}},
+	"release list":    {flags: []flagSpec{formatFlag}},
+	"release inspect": {flags: []flagSpec{formatFlag}},
+	"release plan":    {flags: []flagSpec{formatFlag}},
+	"release publish": {flags: []flagSpec{formatFlag}},
+	"release verify":  {flags: []flagSpec{formatFlag}},
+	"lint":            {flags: []flagSpec{contractFlag, formatFlag, {name: "fail-on-warn"}}},
 	"diff": {flags: []flagSpec{
 		contractFlag, formatFlag, {name: "severity", argument: "level", defaultValue: "all"}, {name: "verbose"},
 	}},
 	"breaking": {flags: []flagSpec{
 		contractFlag, formatFlag, {name: "fail-on", argument: "level", defaultValue: "breaking"},
 	}},
-	"changeset":  {},
-	"version":    {flags: []flagSpec{yesFlag, {name: "dry-run"}, jsonFlag, {name: "no-sync-version"}}},
-	"pre":        {children: []string{"enter", "exit", "status"}},
-	"pre enter":  {required: "tag"},
-	"pre exit":   {},
-	"pre status": {},
-	"status":     {},
+	"changeset":        {children: []string{"add", "plan", "apply"}},
+	"changeset add":    {flags: []flagSpec{contractFlag, {name: "bump", argument: "level"}, {name: "message", argument: "summary"}}},
+	"changeset plan":   {flags: []flagSpec{formatFlag}},
+	"changeset apply":  {flags: []flagSpec{yesFlag, formatFlag}},
+	"version":          {flags: []flagSpec{yesFlag, {name: "dry-run"}, jsonFlag, {name: "no-sync-version"}}},
+	"pre":              {children: []string{"enter", "exit", "status"}},
+	"pre enter":        {required: "tag"},
+	"pre exit":         {},
+	"pre status":       {flags: []flagSpec{formatFlag}},
+	"registry":         {children: []string{"diff", "inspect", "list"}},
+	"registry diff":    {flags: []flagSpec{formatFlag, {name: "from", argument: "version"}, {name: "to", argument: "version"}}},
+	"registry inspect": {flags: []flagSpec{formatFlag, {name: "locked"}}},
+	"registry list":    {flags: []flagSpec{formatFlag}},
+	"status":           {},
 }
 
 // Parse resolves a command and its options without performing any I/O or
@@ -103,14 +131,15 @@ func Parse(args []string) (Invocation, error) {
 }
 
 type parsedOptions struct {
-	values   map[string]string
-	operands []string
-	unknown  []string
-	version  bool
+	values       map[string]string
+	operands     []string
+	unknown      []string
+	version      bool
+	literalIndex int // index of the first operand following --, or -1
 }
 
 func scanOptions(spec commandSpec, args []string, root bool) (parsedOptions, error) {
-	result := parsedOptions{values: make(map[string]string)}
+	result := parsedOptions{values: make(map[string]string), literalIndex: -1}
 	for _, flag := range spec.flags {
 		if flag.defaultValue != "" {
 			result.values[flag.name] = flag.defaultValue
@@ -118,8 +147,7 @@ func scanOptions(spec commandSpec, args []string, root bool) (parsedOptions, err
 	}
 
 	// A parent's unrecognized options and subsequent operands are passed to
-	// its subcommand. Known parent flags still take precedence; for example,
-	// the global -V flag is handled before init's short initial-version flag.
+	// its subcommand. Known parent flags still take precedence.
 	unknown := false
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
@@ -127,6 +155,7 @@ func scanOptions(spec commandSpec, args []string, root bool) (parsedOptions, err
 			if unknown {
 				result.unknown = append(result.unknown, args[index:]...)
 			} else {
+				result.literalIndex = len(result.operands)
 				result.operands = append(result.operands, args[index+1:]...)
 			}
 			break
@@ -231,6 +260,12 @@ func parseCommand(path string, args, inheritedFlags []string) (Invocation, error
 		}
 		if hasChild(spec, name) {
 			childArgs := append(append([]string{}, parsed.operands[1:]...), parsed.unknown...)
+			// Preserve -- through every level of command dispatch. Otherwise
+			// a literal selector like --format=json becomes a flag, silently
+			// widening a targeted publication to all pending approvals.
+			if parsed.literalIndex >= 0 {
+				childArgs = slices.Insert(childArgs, max(0, parsed.literalIndex-1), "--")
+			}
 			return parseCommand(childPath(path, name), childArgs, availableFlags)
 		}
 	}
@@ -250,8 +285,16 @@ func parseCommand(path string, args, inheritedFlags []string) (Invocation, error
 		option := parsed.unknown[0]
 		return Invocation{}, fmt.Errorf("error: unknown option '%s'%s", option, similar(option, availableFlags))
 	}
-	if len(spec.children) > 0 {
+	if len(spec.children) > 0 && path != "changeset" {
 		return Invocation{Command: path, Action: ShowHelp, ExitCode: 1}, nil
+	}
+	if path == "release publish" || path == "release plan" {
+		if parsed.literalIndex >= 0 && len(parsed.operands) == 0 {
+			return Invocation{}, fmt.Errorf("error: expected a release ID after --")
+		}
+		if parsed.values["format"] == "" {
+			return Invocation{}, fmt.Errorf("error: --format must be text or json")
+		}
 	}
 	if spec.required != "" && len(parsed.operands) == 0 {
 		return Invocation{}, fmt.Errorf("error: missing required argument '%s'", spec.required)

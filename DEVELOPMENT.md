@@ -16,7 +16,7 @@ Checking the final package alone can miss a duplicate upload that the registry r
 
 ## What we checked during the Go rewrite
 
-Our goal was to preserve existing CLI behavior while moving from TypeScript to a standalone Go binary. One manual review concerned a test that imported the old npm packages. A maintainer checked what it exercised and asked us to retire it along with that distribution path. We kept the TypeScript tests for supported behavior. The [test harness](test-harness/README.md) checks their inputs before and after each run against Go.
+Our goal was to preserve existing CLI behavior while moving from TypeScript to a standalone Go binary. One manual review concerned a test that imported the old npm packages. A maintainer checked what it exercised and asked us to retire it along with that distribution path. We kept the TypeScript tests for supported behavior. During the rewrite, the [test harness](test-harness/README.md) checked their inputs before and after each run against Go.
 
 Removing a schema’s only type restriction allows more values. The Go checker initially classified that change as narrowing the type and could recommend a major version bump. [An agent flagged the error](https://github.com/contractual-dev/contractual/pull/99#discussion_r5005499012), and we fixed it before merge.
 

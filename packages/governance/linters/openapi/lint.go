@@ -4,6 +4,9 @@ package openapi
 
 import (
 	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/contractual-dev/contractual/packages/openapi/bundle"
@@ -13,8 +16,46 @@ import (
 // Lint implements the shared Contractual linter entry point. Configuration is
 // discovered from the working directory, matching the legacy integration.
 func Lint(specPath string, _ types.LintOptions) (types.LintResult, error) {
-	result := types.LintResult{SpecPath: specPath, Errors: types.Array[types.LintIssue]{}, Warnings: types.Array[types.LintIssue]{}}
 	conf, err := loadConfig()
+	return lintConfigured(specPath, conf, err)
+}
+
+type offlineTransport struct{}
+
+func (offlineTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("contract lint requires local references")
+}
+
+// LintWorkspace validates the specification and local reference graph by
+// default. Style policy is opt-in through an authored redocly.yaml. Keep the
+// existing legacy preset and config discovery behavior separate.
+func LintWorkspace(dir, specPath string) (types.LintResult, error) {
+	layers := []bundle.ConfigLayer{{Preset: "spec"}}
+	filename := filepath.Join(dir, "redocly.yaml")
+	client := &http.Client{Transport: offlineTransport{}}
+	if info, err := os.Lstat(filename); err == nil {
+		if !info.Mode().IsRegular() {
+			return types.LintResult{}, fmt.Errorf("expected a regular redocly.yaml")
+		}
+		layers, err = bundle.ConfigLayersWithOptions(filename, bundle.Options{HTTPClient: client})
+		if err != nil {
+			return types.LintResult{}, err
+		}
+	} else if !os.IsNotExist(err) {
+		return types.LintResult{}, err
+	}
+	conf, err := mergeConfigRules(layers)
+	if err != nil {
+		return types.LintResult{}, err
+	}
+	conf.layers = layers
+	conf.resolverOptions = bundle.ConfigResolverOptions(layers)
+	conf.resolverOptions.HTTPClient = client
+	return lintConfigured(specPath, conf, nil)
+}
+
+func lintConfigured(specPath string, conf *config, err error) (types.LintResult, error) {
+	result := types.LintResult{SpecPath: specPath, Errors: types.Array[types.LintIssue]{}, Warnings: types.Array[types.LintIssue]{}}
 	if err == nil {
 		var issues []types.LintIssue
 		issues, err = lintFile(specPath, conf)
