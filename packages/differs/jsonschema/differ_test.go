@@ -151,3 +151,21 @@ func TestDiffJSONSchemaErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestBooleanRootCompatibility(t *testing.T) {
+	obj := map[string]any{"type": "string"}
+	for _, tc := range []struct {
+		before, after any
+		want          types.SuggestedBump
+	}{
+		{true, true, "none"}, {false, false, "none"},
+		{true, false, "major"}, {false, true, "minor"},
+		{true, obj, "major"}, {obj, false, "major"},
+		{false, obj, "minor"}, {obj, true, "minor"},
+		{true, map[string]any{}, "none"}, {map[string]any{}, true, "none"},
+	} {
+		if got := DiffJSONSchemaObjects(tc.before, tc.after); got.SuggestedBump != tc.want || got.Summary.Unknown != 0 {
+			t.Errorf("%v to %v: want %s, got %+v", tc.before, tc.after, tc.want, got)
+		}
+	}
+}

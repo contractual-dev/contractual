@@ -12,6 +12,10 @@
     "esModuleInterop": true
   },
   "include": [
+    "acceptance/**/*.ts",
     "test-harness/**/*.ts"
+  ],
+  "exclude": [
+    "acceptance/dist"
   ]
 }

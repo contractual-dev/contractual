@@ -17,8 +17,12 @@ fixtures without running Node or modifying the legacy tests.
 `fixture-diffs.json` contains exact direct `diffOpenApi` results for all
 16 distinct old/new fixture comparisons exercised by the existing OpenAPI
 E2E differ tests (files 10–14). Go reads the original YAML fixture files
-from `tests/fixtures/openapi` at test time. The existing TypeScript E2E
-tests remain authoritative for the CLI's behavior.
+from `tests/fixtures/openapi` at test time. Two historical file names
+reflect the original classifier's mistakes. The Petstore 3.1 response
+cases now expect a major bump when `Pet.id` widens to allow strings and
+a minor bump when `Pet.tag` stops returning null. The input files and
+change categories are unchanged. See R11O-02 and R11O-03 and the
+[request and response rules](../../../../acceptance/features/openapi-compatibility.feature).
 
 `structural.json` covers additional structural behavior in the TypeScript
 oracle, including metadata omission versus null, operation and status order,
