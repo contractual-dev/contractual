@@ -27,7 +27,7 @@ for the [domain decision tests](../internal/ACCEPTANCE.md).
 | Regression | 362 | Inherited CLI and bridge behavior |
 | Compatibility | 4 | Request and response type direction |
 | Project status | 15 | Offline workspace discovery and setup |
-| Review | 63 | Local changes, proposals, history and CLI reports |
+| Review | 71 | Orders response formats, local changes, proposals, history and CLI reports |
 | Registry | 41 | Disposable Verdaccio, consumer installs, conflicts and retries |
 | [Action W1–W8](https://github.com/contractual-dev/action/tree/next/tests/acceptance) | 55 | GitHub behavior under controlled observations in the Action repository |
 
