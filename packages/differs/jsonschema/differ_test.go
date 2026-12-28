@@ -16,6 +16,18 @@ import (
 
 const fixturesDirectory = "../../../tests/fixtures/json-schema"
 
+func TestCappedContainsWidening(t *testing.T) {
+	old := parseSchema(t, `{"type":"array","contains":{"type":"integer"},"maxContains":1}`)
+	next := parseSchema(t, `{"type":"array","contains":{"type":["integer","string"]},"maxContains":1}`)
+	got := DiffJSONSchemaObjects(old, next)
+	if got.Summary != (types.DiffSummary{Breaking: 1}) || got.SuggestedBump != types.SuggestedBumpMajor {
+		t.Errorf("want a breaking change with a major bump, got %+v", got)
+	}
+	if got := CheckCompatibility(old, next); got != StrandsIncompatible {
+		t.Errorf("expected incompatible, got %s", got)
+	}
+}
+
 // Port the schema-specific direct-call cases from
 // tests/e2e/09-differs.json-schema.test.ts. The file pairs are the unchanged
 // repository fixtures, and the four inline targets come from the same tests.

@@ -82,7 +82,10 @@ func diffParameters(oldOp, newOp *core.Object, basePath string) []types.RawChang
 		}
 		newParam := object(newByKey.Get(key))
 		changes = diffMetadata(changes, oldParam, newParam, path+"/required", "required", types.ChangeTypeParameterRequiredChanged)
-		changes = append(changes, diffSchema(oldParam.Get("schema"), newParam.Get("schema"), path+"/schema", types.SchemaDirectionInput)...)
+		oldSchema, newSchema := oldParam.Get("schema"), newParam.Get("schema")
+		if core.Truthy(oldSchema) && core.Truthy(newSchema) {
+			changes = append(changes, diffSchema(oldSchema, newSchema, path+"/schema", types.SchemaDirectionInput)...)
+		}
 	}
 
 	for _, key := range newByKey.Keys() {
@@ -114,18 +117,27 @@ func indexParameters(value any) *core.Object {
 	return index
 }
 
-func extractSchema(content *core.Object) any {
-	// The legacy differ prefers JSON then the first other media type containing
-	// a truthy schema, preserving the authored enumeration order.
-	if schema := object(content.Get("application/json")).Get("schema"); core.Truthy(schema) {
-		return schema
+// A newly offered representation is an opt-in choice: clients can still send
+// or request every previous type. Removing a choice breaks clients using it,
+// even if the same schema is now available under another media type.
+func diffContent(before, after *core.Object, path string, direction types.SchemaDirection) []types.RawChange {
+	var changes []types.RawChange
+	for _, key := range before.Keys() {
+		at := core.JoinPath(path, key)
+		if !after.Has(key) {
+			changes = append(changes, removed(at, types.ChangeTypeMediaTypeRemoved, key))
+			continue
+		}
+		oldSchema := object(before.Get(key)).Get("schema")
+		newSchema := object(after.Get(key)).Get("schema")
+		changes = append(changes, diffMediaSchema(oldSchema, newSchema, at+"/schema", direction)...)
 	}
-	for _, key := range content.Keys() {
-		if schema := object(content.Get(key)).Get("schema"); core.Truthy(schema) {
-			return schema
+	for _, key := range after.Keys() {
+		if !before.Has(key) {
+			changes = append(changes, added(core.JoinPath(path, key), types.ChangeTypeMediaTypeAdded, key))
 		}
 	}
-	return core.Undefined
+	return changes
 }
 
 func diffRequestBody(oldOp, newOp *core.Object, basePath string) []types.RawChange {
@@ -136,11 +148,22 @@ func diffRequestBody(oldOp, newOp *core.Object, basePath string) []types.RawChan
 	case oldBody != nil && newBody == nil:
 		return []types.RawChange{{Path: path, Type: types.ChangeTypeRequestBodyRemoved}}
 	case oldBody == nil && newBody != nil:
-		return []types.RawChange{{Path: path, Type: types.ChangeTypeRequestBodyAdded}}
+		kind := types.ChangeTypeRequestBodyAdded
+		if newBody.Get("required") == true {
+			kind = types.ChangeTypeRequestBodyRequiredAdded
+		}
+		return []types.RawChange{{Path: path, Type: kind}}
 	case oldBody != nil && newBody != nil:
-		oldSchema := extractSchema(object(oldBody.Get("content")))
-		newSchema := extractSchema(object(newBody.Get("content")))
-		return diffSchema(oldSchema, newSchema, path+"/content/schema", types.SchemaDirectionInput)
+		var changes []types.RawChange
+		wasRequired, nowRequired := oldBody.Get("required") == true, newBody.Get("required") == true
+		if wasRequired != nowRequired {
+			kind := types.ChangeTypeRequestBodyRequiredAdded
+			if wasRequired {
+				kind = types.ChangeTypeRequestBodyRequiredRemoved
+			}
+			changes = append(changes, changed(path+"/required", kind, oldBody.Get("required"), newBody.Get("required")))
+		}
+		return append(changes, diffContent(object(oldBody.Get("content")), object(newBody.Get("content")), path+"/content", types.SchemaDirectionInput)...)
 	default:
 		return nil
 	}
@@ -151,27 +174,44 @@ func diffResponses(oldOp, newOp *core.Object, basePath string) []types.RawChange
 	oldResponses := object(oldOp.Get("responses"))
 	newResponses := object(newOp.Get("responses"))
 	for _, status := range oldResponses.Keys() {
-		path := basePath + "/responses/" + status
+		path := core.JoinPath(basePath, "responses", status)
 		if !newResponses.Has(status) {
 			changes = append(changes, removed(path, types.ChangeTypeResponseRemoved, status))
 			continue
 		}
-		oldSchema := extractSchema(object(object(oldResponses.Get(status)).Get("content")))
-		newSchema := extractSchema(object(object(newResponses.Get(status)).Get("content")))
-		changes = append(changes, diffSchema(oldSchema, newSchema, path+"/content/schema", types.SchemaDirectionOutput)...)
+		before := object(object(oldResponses.Get(status)).Get("content"))
+		after := object(object(newResponses.Get(status)).Get("content"))
+		changes = append(changes, diffContent(before, after, path+"/content", types.SchemaDirectionOutput)...)
 	}
 	for _, status := range newResponses.Keys() {
 		if !oldResponses.Has(status) {
-			changes = append(changes, added(basePath+"/responses/"+status, types.ChangeTypeResponseAdded, status))
+			changes = append(changes, added(core.JoinPath(basePath, "responses", status), types.ChangeTypeResponseAdded, status))
 		}
 	}
 	return changes
 }
 
-func diffSchema(oldSchema, newSchema any, path string, direction types.SchemaDirection) []types.RawChange {
-	if !core.Truthy(oldSchema) || !core.Truthy(newSchema) {
-		return nil
+func diffMediaSchema(oldSchema, newSchema any, path string, direction types.SchemaDirection) []types.RawChange {
+	// The object walker treats absent or boolean schemas as property edits.
+	// At the media boundary these describe the entire permitted payload.
+	if object(oldSchema) == nil || object(newSchema) == nil || unconstrained(oldSchema) || unconstrained(newSchema) {
+		if core.DeepEqual(oldSchema, newSchema) {
+			return nil
+		}
+		kind := types.ChangeTypeMediaSchemaChanged
+		if oldSchema == core.Undefined {
+			kind = types.ChangeTypeMediaSchemaAdded
+		} else if newSchema == core.Undefined {
+			kind = types.ChangeTypeMediaSchemaRemoved
+		}
+		change := changed(path, kind, oldSchema, newSchema)
+		change.SchemaDirection = types.Some(direction)
+		return []types.RawChange{change}
 	}
+	return diffSchema(oldSchema, newSchema, path, direction)
+}
+
+func diffSchema(oldSchema, newSchema any, path string, direction types.SchemaDirection) []types.RawChange {
 	changes := core.Walk(oldSchema, newSchema, path)
 	for i := range changes {
 		changes[i].SchemaDirection = types.Some(direction)

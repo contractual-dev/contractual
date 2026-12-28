@@ -30,12 +30,40 @@ func DiffOpenAPIObjects(oldSpec, newSpec *core.Object) types.DiffResult {
 }
 
 func classifyOpenAPIChange(change types.RawChange, newSpec any, oldUsesNullable, newUsesNullable, supportedDocumentDialects, bothOpenAPI31 bool) types.ChangeSeverity {
+	switch change.Type {
+	case types.ChangeTypeMediaSchemaAdded, types.ChangeTypeMediaSchemaRemoved, types.ChangeTypeMediaSchemaChanged:
+		// An omitted schema places no constraint on a representation. An
+		// explicit false accepts no payloads. Compare accepted requests and
+		// guaranteed responses in opposite directions.
+		old := assertions(change.OldValue.Or(true), oldUsesNullable)
+		next := assertions(change.NewValue.Or(true), newUsesNullable)
+		if unconstrained(old) && unconstrained(next) {
+			return types.SeverityPatch
+		}
+		if change.SchemaDirection.Or("") == types.SchemaDirectionOutput {
+			old, next = next, old
+		}
+		if old == false || unconstrained(next) {
+			return types.SeverityNonBreaking
+		}
+		return types.SeverityBreaking
+	}
 	if change.EnumConstraintEquivalent.Or(false) {
 		return types.SeverityNonBreaking
 	}
 	// A value must match exactly one branch. Adding or removing a type
 	// or enum value can make a previously overlapping value valid or vice versa.
 	typeSetChanged := change.Type == types.ChangeTypeTypeWidened || change.Type == types.ChangeTypeTypeNarrowed
+	if change.InCappedContains {
+		// A bound changes how many items match. Either direction can cross
+		// maxContains, even if the predicate alone is more permissive.
+		switch change.Type {
+		case types.ChangeTypeTypeWidened, types.ChangeTypeTypeNarrowed,
+			types.ChangeTypeConstraintTightened, types.ChangeTypeConstraintLoosened,
+			types.ChangeTypeMinItemsIncreased, types.ChangeTypeMaxItemsDecreased:
+			return types.SeverityBreaking
+		}
+	}
 	if (typeSetChanged || strings.HasPrefix(string(change.Type), "enum-")) && oneOfPath.MatchString(change.Path) {
 		return types.SeverityBreaking
 	}
@@ -43,6 +71,19 @@ func classifyOpenAPIChange(change types.RawChange, newSpec any, oldUsesNullable,
 	// Request schemas retain the core input compatibility rules.
 	if change.SchemaDirection.Or("") == types.SchemaDirectionOutput {
 		switch change.Type {
+		case types.ChangeTypeConstraintLoosened:
+			return types.SeverityBreaking
+		case types.ChangeTypeConstraintTightened, types.ChangeTypeMinItemsIncreased, types.ChangeTypeMaxItemsDecreased:
+			// Only ordered bounds prove a narrower result. The shared walker
+			// also calls incomparable edits (for example a new regex) tighter.
+			key := change.Path[strings.LastIndexByte(change.Path, '/')+1:]
+			bound := core.ConstraintDirectionByKey[key]
+			if (bound == core.DirectionMin || bound == core.DirectionMax) && !oneOfPath.MatchString(change.Path) {
+				if _, numeric := core.AsNumber(change.NewValue.Or(nil)); numeric {
+					return types.SeverityNonBreaking
+				}
+			}
+			return types.SeverityBreaking
 		case types.ChangeTypeEnumValueRemoved:
 			// Replacing a const can introduce a disjoint value, including null.
 			if strings.HasSuffix(change.Path, "/const") && change.NewValue.IsSet() {

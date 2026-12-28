@@ -141,6 +141,27 @@ func FormatChangeMessage(change RawChange) string {
 	case "request-body-removed":
 		return "Request body removed at " + pathDisplay
 
+	case "request-body-required-added":
+		return "Request body made required at " + pathDisplay
+
+	case "request-body-required-removed":
+		return "Request body made optional at " + pathDisplay
+
+	case "media-type-added":
+		return "Media type added at " + pathDisplay
+
+	case "media-type-removed":
+		return "Media type removed at " + pathDisplay
+
+	case "media-schema-added":
+		return "Media schema added at " + pathDisplay
+
+	case "media-schema-removed":
+		return "Media schema removed at " + pathDisplay
+
+	case "media-schema-changed":
+		return "Media schema changed at " + pathDisplay
+
 	case "response-added":
 		return "Response " + formatValue(newValue) + " added at " + pathDisplay
 

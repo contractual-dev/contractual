@@ -85,10 +85,10 @@
       "contract": "",
       "changes": [
         {
-          "path": "/paths/~1example/get/responses/200/content/schema/properties/id/type",
+          "path": "/paths/~1example/get/responses/200/content/application~1json/schema/properties/id/type",
           "severity": "breaking",
           "category": "type-changed",
-          "message": "Type changed from \"string\" to \"integer\" at /paths/[/example]/get/responses/200/content/schema/properties/id/type",
+          "message": "Type changed from \"string\" to \"integer\" at /paths/[/example]/get/responses/200/content/[application/json]/schema/properties/id/type",
           "oldValue": "string",
           "newValue": "integer"
         }
@@ -218,10 +218,10 @@
       "contract": "",
       "changes": [
         {
-          "path": "/paths/~1example/get/responses/200/content/schema/properties/right/type",
+          "path": "/paths/~1example/get/responses/200/content/application~1json/schema/properties/right/type",
           "severity": "breaking",
           "category": "type-changed",
-          "message": "Type changed from \"string\" to \"boolean\" at /paths/[/example]/get/responses/200/content/schema/properties/right/type",
+          "message": "Type changed from \"string\" to \"boolean\" at /paths/[/example]/get/responses/200/content/[application/json]/schema/properties/right/type",
           "oldValue": "string",
           "newValue": "boolean"
         }

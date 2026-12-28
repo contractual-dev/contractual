@@ -60,7 +60,7 @@ Feature(
             `the only finding is a ${row.severity} "${row.category}" on the ${side} ID`,
             () => {
               const segment = side === 'request' ? 'requestBody' : 'responses/200';
-              const path = `/paths/~1pets/post/${segment}/content/schema/properties/id/type`;
+              const path = `/paths/~1pets/post/${segment}/content/application~1json/schema/properties/id/type`;
               const breaking = row.severity === 'breaking' ? 1 : 0;
               expect(JSON.parse(result.stdout).results).toMatchObject([
                 {
