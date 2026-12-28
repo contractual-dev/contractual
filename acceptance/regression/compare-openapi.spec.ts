@@ -152,7 +152,7 @@ Feature(base, 'acceptance/features/compare-openapi.feature', ({ test, Scenario, 
           for (const { method, route, status } of responses) {
             const operation = '/paths/' + route.replaceAll('/', '~1') + '/' + method.toLowerCase();
             const items = route === '/pets' && method === 'GET' ? '/items' : '';
-            const path = `${operation}/responses/${status}/content/schema${items}/properties/${field}/type`;
+            const path = `${operation}/responses/${status}/content/application~1json/schema${items}/properties/${field}/type`;
             expect(results[0].changes).toContainEqual(
               expect.objectContaining({ path, severity: row.severity, category: row.category })
             );
