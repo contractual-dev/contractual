@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/contractual-dev/contractual/packages/differs/core"
 	"github.com/contractual-dev/contractual/packages/types"
 )
 
@@ -102,5 +103,40 @@ func TestTypeChangesWithinOneOfAreConservative(t *testing.T) {
 		if got := classifyOpenAPIChange(change, nil, false, false, true, true); got != types.SeverityBreaking {
 			t.Errorf("%s %s in oneOf: got %s, want breaking", tc.direction, tc.category, got)
 		}
+	}
+}
+
+func TestContainsTypeDirection(t *testing.T) {
+	// [1, "x"] has two matches for [integer, string] and one for integer.
+	// With maxContains: 1, narrowing admits a new response while widening
+	// rejects a previously valid request.
+	const narrow = `"integer"`
+	const wide = `["integer","string"]`
+	const request = `"requestBody":%s,"responses":{"204":{"description":"OK"}}`
+	const response = `"responses":{"200":%s}`
+	const capped = `,"maxContains":1`
+	for _, tc := range []struct {
+		name, operation, old, next, limit string
+		category                          types.ChangeType
+		severity                          types.ChangeSeverity
+		bump                              types.SuggestedBump
+	}{
+		{"capped request", request, narrow, wide, capped, types.ChangeTypeTypeWidened, types.SeverityBreaking, types.SuggestedBumpMajor},
+		{"capped response", response, wide, narrow, capped, types.ChangeTypeTypeNarrowed, types.SeverityBreaking, types.SuggestedBumpMajor},
+		{"uncapped request", request, narrow, wide, "", types.ChangeTypeTypeWidened, types.SeverityNonBreaking, types.SuggestedBumpMinor},
+		{"uncapped response", response, wide, narrow, "", types.ChangeTypeTypeNarrowed, types.SeverityNonBreaking, types.SuggestedBumpMinor},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := func(kind string) *core.Object {
+				body := fmt.Sprintf(`{"description":"Pets","content":{"application/json":{"schema":{"type":"array","contains":{"type":%s}%s}}}}`, kind, tc.limit)
+				doc := fmt.Appendf(nil, `{"openapi":"3.1.0","info":{"title":"Pets","version":"1.0.0"},"paths":{"/pets":{"post":{%s}}}}`, fmt.Sprintf(tc.operation, body))
+				return mustObject(t, parse(t, doc))
+			}
+			got := DiffOpenAPIObjects(spec(tc.old), spec(tc.next))
+			if len(got.Changes) != 1 || got.Changes[0].Category != string(tc.category) ||
+				got.Changes[0].Severity != tc.severity || got.SuggestedBump != tc.bump {
+				t.Errorf("want %s %s (%s), got %+v", tc.severity, tc.category, tc.bump, got)
+			}
+		})
 	}
 }

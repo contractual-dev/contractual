@@ -37,6 +37,9 @@ func groupClassificationSets() SeveritySets {
 }
 
 func Classify(change RawChange) ChangeSeverity {
+	if change.InCappedContains && change.Type == types.ChangeTypeTypeWidened {
+		return types.SeverityBreaking
+	}
 	if change.EnumConstraintEquivalent.Or(false) {
 		return types.SeverityNonBreaking
 	}

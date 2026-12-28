@@ -417,6 +417,11 @@ func compareArrayItems(changes []RawChange, old, newS *Object, path string, dept
 			changes = walkInternal(changes, a, b, at, depth+1)
 			if old.Has("maxContains") || newS.Has("maxContains") {
 				uncertainPropertyAdditions(changes[start:])
+				// A tighter match can bring an array below the cap, while
+				// a looser one can take it over the cap.
+				for i := start; i < len(changes); i++ {
+					changes[i].InCappedContains = true
+				}
 			}
 		} else {
 			changes = append(changes, raw(at, types.ChangeTypeItemsChanged, a, b))
