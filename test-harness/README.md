@@ -56,6 +56,8 @@ Use Linux with Git, `strace`, npm and Docker for the full Playwright runs. Cache
 
 The lost-response recovery scenario starts with a changeset plan and applies it before approving the resulting Git tree. Its fixture passes verified PR numbers and full landed commits to the apply process in `CONTRACTUAL_VERIFIED_SOURCES`, keyed by local contract name. This input is provisional. It supplies attribution only and grants no approval or registry access. The retry must recover the same proposal and associations from Git without that input.
 
+Run `pnpm test:e2e --project=registry --grep '@observer|@T1\b|@T2\b'` to check the [recovery cases](../acceptance/features/release-recovery.feature). The independent `@observer` case uses npm and Verdaccio without Contractual. It challenges missing reads and denied writes. T1 and T2 replay the CLI and print one redacted JSON record each. The same records are Playwright attachments in the run's `e2e-tests.json`. Check both modification flags before attributing a result to a commit. Each phase distinguishes submissions at the proxy, forwarded requests, successful registry responses and replies finished by the proxy. The independent reader records absence or the SHA-256 of the Orders archive.
+
 Under `--project=registry`, the J4 two-package publication, archive inspection and optional handoff share one worker so they can reuse the same isolated publication and installation. H1 uses the native release verifier in a fresh clone by default. Other registry scenarios run in parallel. Any checkpoint can start the journey. If the worker loses the original evidence, report the dependent check as blocked instead of publishing again.
 
 The C19 ambiguity example creates two real approvals with the same three words.
