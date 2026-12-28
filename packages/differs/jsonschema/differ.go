@@ -38,6 +38,26 @@ func DiffJSONSchema(oldPath, newPath string) (types.DiffResult, error) {
 func DiffJSONSchemaObjects(oldSchema, newSchema any) types.DiffResult {
 	resolvedOld := core.ResolveRefs(oldSchema).Schema
 	resolvedNew := core.ResolveRefs(newSchema).Schema
+	// A boolean root describes the whole instance set. The generic walker
+	// interprets object-to-scalar transitions as changes to a property.
+	old, wasBool := resolvedOld.(bool)
+	next, isBool := resolvedNew.(bool)
+	if wasBool || isBool {
+		empty := func(v any) bool {
+			obj, ok := core.AsObject(v)
+			return ok && len(obj.Keys()) == 0
+		}
+		if (wasBool && isBool && old == next) || (old && empty(resolvedNew)) || (next && empty(resolvedOld)) {
+			return core.AssembleResult(nil, resolvedNew)
+		}
+		category := types.ChangeTypeConstraintTightened
+		if (wasBool && !old) || (isBool && next) {
+			category = types.ChangeTypeConstraintLoosened
+		}
+		return core.AssembleResult([]core.RawChange{{
+			Type: category, OldValue: core.AsOptional(resolvedOld), NewValue: core.AsOptional(resolvedNew),
+		}}, resolvedNew)
+	}
 	rawChanges := core.Walk(resolvedOld, resolvedNew, "")
 	return core.AssembleResult(rawChanges, resolvedNew)
 }

@@ -153,47 +153,78 @@ jobs:
           $fixture = Join-Path $env:RUNNER_TEMP 'native-fixture'
           $emptyPath = Join-Path $env:RUNNER_TEMP 'native-no-tools'
           New-Item -ItemType Directory -Path $fixture, $emptyPath | Out-Null
-          New-Item -ItemType Directory -Path "$fixture/schemas", "$fixture/.contractual/snapshots", "$fixture/.contractual/changesets" | Out-Null
-          @'
-          contracts:
-            - name: order-schema
-              type: json-schema
-              path: schemas/order.json
-          '@ | Set-Content -Encoding utf8NoBOM "$fixture/contractual.yaml"
-          '{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}' | Set-Content -Encoding utf8NoBOM "$fixture/schemas/order.json"
-          Copy-Item "$fixture/schemas/order.json" "$fixture/.contractual/snapshots/order-schema.json"
-          '{"order-schema":{"version":"1.0.0","released":"2026-01-01T00:00:00Z"}}' | Set-Content -Encoding utf8NoBOM "$fixture/.contractual/versions.json"
+          New-Item -ItemType Directory -Path "$fixture/schemas", "$fixture/services" | Out-Null
+          $orders = 'schemas/order.schema.json'
+          $payments = 'services/openapi.json'
+          '{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}' | Set-Content -Encoding utf8NoBOM "$fixture/$orders"
+          '{"openapi":"3.1.0","info":{"title":"Payments","version":"2.4.0"},"paths":{}}' | Set-Content -Encoding utf8NoBOM "$fixture/$payments"
+          $gitPath = (Get-Command git -CommandType Application | Select-Object -First 1).Source
           $originalPath = $env:PATH
+          Push-Location $fixture
           try {
             $env:PATH = $emptyPath
             $env:NO_COLOR = '1'
             $env:FORCE_COLOR = '0'
-            Push-Location $fixture
             $actualVersion = (& $binary --version | Out-String).Trim()
             if ($LASTEXITCODE -ne 0 -or $actualVersion -cne $env:VERSION) { throw "Wrong version: $actualVersion" }
             & $binary --help
             if ($LASTEXITCODE -ne 0) { throw 'Help failed' }
-            $lint = & $binary lint --format json | Out-String
-            if ($LASTEXITCODE -ne 0 -or @((ConvertFrom-Json $lint).results).Count -ne 1) { throw 'Valid JSON schema lint failed' }
-            $diff = & $binary diff | Out-String
-            if ($LASTEXITCODE -ne 0 -or $diff -notmatch 'no changes') { throw 'Unchanged diff failed' }
-            '{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}' | Set-Content -Encoding utf8NoBOM 'schemas/order.json'
-            & $binary breaking
-            if ($LASTEXITCODE -ne 1) { throw 'Breaking change was not rejected' }
-            & $binary changeset
-            if ($LASTEXITCODE -ne 0 -or @(Get-ChildItem '.contractual/changesets' -Filter '*.md').Count -lt 1) { throw 'Changeset generation failed' }
-            $versionResult = & $binary version --yes --json | Out-String
-            if ($LASTEXITCODE -ne 0) { throw 'Version command failed' }
-            $bumps = @((ConvertFrom-Json $versionResult).bumps)
-            if ($bumps.Count -ne 1 -or $bumps[0].contract -ne 'order-schema' -or $bumps[0].old -ne '1.0.0' -or $bumps[0].new -ne '2.0.0' -or $bumps[0].type -ne 'major') { throw 'Expected one major version bump' }
-            $versions = ConvertFrom-Json (Get-Content '.contractual/versions.json' -Raw) -AsHashtable
-            if ($versions['order-schema'].version -ne '2.0.0') { throw 'Version registry was not updated' }
-            $snapshot = ConvertFrom-Json (Get-Content '.contractual/snapshots/order-schema.json' -Raw)
-            if ($snapshot.properties.id.type -ne 'number') { throw 'Snapshot was not updated' }
-            if ((Get-Content 'CHANGELOG.md' -Raw) -notmatch '\[order-schema\] v2\.0\.0') { throw 'Changelog entry missing' }
+
+            $before = (Get-FileHash $orders, $payments).Hash
+            $preview = & $binary project init --dry-run --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $preview.applied -or ($preview.candidates.path -join ',') -cne "$orders,$payments") { throw 'Source discovery failed' }
+            if ((Test-Path contractual.yaml) -or (Test-Path .contractual)) { throw 'Preview changed the workspace' }
+            & $binary project init --path $orders --name orders --initial-version 1.0.0 --yes
+            if ($LASTEXITCODE -ne 0) { throw 'Orders registration failed' }
+            & $binary contract add --path $payments --name payments --initial-version 2.4.0 --yes
+            if ($LASTEXITCODE -ne 0) { throw 'Payments registration failed' }
+            $list = & $binary contract list --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or ($list.contracts.source -join ',') -cne "$orders,$payments") { throw 'Original paths were not registered' }
+            if (($before -join ',') -cne ((Get-FileHash $orders, $payments).Hash -join ',')) { throw 'Registration changed a source' }
+            if ((Test-Path .contractual/snapshots) -or @(Get-ChildItem .contractual/contracts -Recurse -File -Exclude version.json).Count) { throw 'Unexpected schema copy' }
+            $lint = & $binary contract lint orders --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or !$lint.success) { throw 'Valid JSON Schema lint failed' }
+
+            # Expose only Git for revision comparisons. Never fetch or push.
+            if ($IsWindows) {
+              $env:PATH = Split-Path $gitPath
+            } else {
+              New-Item -ItemType SymbolicLink -Path "$emptyPath/git" -Target $gitPath | Out-Null
+            }
+            $env:GIT_ALLOW_PROTOCOL = 'file'
+            function Invoke-FixtureGit {
+              & $gitPath -c user.name=Example -c user.email=test@example.invalid @args
+              if ($LASTEXITCODE -ne 0) { throw "Fixture Git failed ($args)" }
+            }
+            function Save-FixtureRevision($message) {
+              Invoke-FixtureGit add -A
+              Invoke-FixtureGit commit -qm $message
+              Invoke-FixtureGit update-ref refs/remotes/origin/main HEAD
+            }
+            Invoke-FixtureGit init -q -b main
+            Invoke-FixtureGit config core.autocrlf false
+            Invoke-FixtureGit remote add origin https://github.com/acme/demo.git
+            Save-FixtureRevision 'Register both contracts'
+            Invoke-FixtureGit symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+            $initial = & $binary changeset apply --yes --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or ($initial.contracts.requestedBump -join ',') -cne 'initial,initial' -or ($initial.contracts.version -join ',') -cne '1.0.0,2.4.0') { throw 'Starting versions changed' }
+            Save-FixtureRevision 'Approve starting versions'
+            $diff = & $binary contract diff orders --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $diff.suggestedBump -ne 'none') { throw 'Unchanged diff failed' }
+            '{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}' | Set-Content -Encoding utf8NoBOM $orders
+            $breaking = & $binary contract breaking orders --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 1 -or $breaking.suggestedBump -ne 'major') { throw 'Breaking change was not rejected' }
+            & $binary changeset add --contract orders --bump major --message 'Require a numeric order ID.'
+            if ($LASTEXITCODE -ne 0) { throw 'Changeset generation failed' }
+            $result = & $binary changeset apply --yes --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $result.contracts.Count -ne 1 -or $result.contracts[0].name -ne 'orders' -or $result.contracts[0].version -ne '2.0.0') { throw 'Expected one major version bump' }
+            $updated = & $binary contract list --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or ($updated.contracts.version -join ',') -cne '2.0.0,2.4.0') { throw 'Unexpected recorded versions' }
+            if ((Get-Content '.contractual/contracts/orders/CHANGELOG.md' -Raw) -notmatch '## 2[.]0[.]0') { throw 'Changelog entry missing' }
             if (@(Get-ChildItem '.contractual/changesets' -Filter '*.md').Count -ne 0) { throw 'Changesets were not consumed' }
-            $diff = & $binary diff | Out-String
-            if ($LASTEXITCODE -ne 0 -or $diff -notmatch 'no changes') { throw 'Post-version diff failed' }
+            Save-FixtureRevision 'Approve Orders 2.0.0'
+            $diff = & $binary contract diff orders --format json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $diff.suggestedBump -ne 'none') { throw 'Post-version diff failed' }
           } finally {
             Pop-Location
             $env:PATH = $originalPath

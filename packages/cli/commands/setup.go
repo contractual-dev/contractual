@@ -178,7 +178,7 @@ func (r Runtime) registerSources(o SetupOptions, plan *setupPlan) error {
 			}
 		}
 		for _, row := range selected {
-			source, err := workspace.ReadSource(root.FS(), row.Path)
+			source, err := readCandidate(root.FS(), row.Path)
 			if err != nil {
 				return fmt.Errorf("%s: %w", row.Path, err)
 			}

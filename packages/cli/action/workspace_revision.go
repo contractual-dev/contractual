@@ -343,24 +343,28 @@ func compareContract(scope string, c workspace.Contract, old, next *revisionWork
 		return types.DiffResult{}, nil, false
 	}
 	kind := types.ContractType(c.Type)
-	parse := func(w *revisionWorkspace, data []byte) *core.Object {
+	parse := func(w *revisionWorkspace, data []byte) (any, bool) {
 		if c.Source == "" {
-			return parseDocument(data, kind)
+			doc := parseDocument(data, kind)
+			return doc, doc != nil
 		}
 		doc, err := comparisonDocument(w, c)
-		if err != nil {
-			return nil
-		}
-		root, _ := core.AsObject(doc)
-		return root
+		return doc, err == nil
 	}
-	left, right := parse(old, before.Data), parse(next, after.Data)
-	if left == nil || right == nil {
+	left, leftOK := parse(old, before.Data)
+	right, rightOK := parse(next, after.Data)
+	if !leftOK || !rightOK {
 		return types.DiffResult{}, nil, false
 	}
 	var result types.DiffResult
+	var oldAPI, newAPI *core.Object
 	if kind == types.ContractTypeOpenAPI {
-		result = openapi.DiffOpenAPIObjects(left, right)
+		oldAPI, _ = core.AsObject(left)
+		newAPI, _ = core.AsObject(right)
+		if oldAPI == nil || newAPI == nil {
+			return types.DiffResult{}, nil, false
+		}
+		result = openapi.DiffOpenAPIObjects(oldAPI, newAPI)
 	} else {
 		result = jsonschema.DiffJSONSchemaObjects(left, right)
 	}
@@ -398,7 +402,7 @@ func compareContract(scope string, c workspace.Contract, old, next *revisionWork
 			f.After = &revisionLocation{next.sha, file, loc.Line, loc.Pointer}
 		}
 		if kind == types.ContractTypeOpenAPI {
-			f.Operation = affectedOperation(change.Path, left, right)
+			f.Operation = affectedOperation(change.Path, oldAPI, newAPI)
 		}
 		findings = append(findings, f)
 	}

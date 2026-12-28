@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/contractual-dev/contractual/internal/artifacts"
 	"github.com/contractual-dev/contractual/internal/workspace"
 	"github.com/contractual-dev/contractual/packages/cli/prompts"
 )
@@ -75,6 +76,23 @@ func references(src workspace.Source) []string {
 	return files
 }
 
+// Selection finds the files, but the first approval must also be able to
+// expand their references. Diagnose unsupported graphs before writing metadata.
+func readCandidate(root fs.FS, file string) (workspace.Source, error) {
+	src, err := workspace.ReadSource(root, file)
+	if err != nil {
+		return workspace.Source{}, err
+	}
+	input := artifacts.Source{Type: src.Type, Entrypoint: file, Files: make(map[string]string)}
+	if err := src.Include(input.Files); err != nil {
+		return workspace.Source{}, err
+	}
+	if _, err := artifacts.ResolveDocument(input); err != nil {
+		return workspace.Source{}, fmt.Errorf("cannot review this document: %w", err)
+	}
+	return src, nil
+}
+
 func discoverCandidates(root fs.FS, used map[string]bool) ([]candidate, error) {
 	candidates := []candidate{}
 	err := fs.WalkDir(root, ".", func(file string, entry fs.DirEntry, err error) error {
@@ -94,7 +112,7 @@ func discoverCandidates(root fs.FS, used map[string]bool) ([]candidate, error) {
 		if c := candidateFor(file); c.Type != "" {
 			// Present broken candidates with a diagnostic. One incomplete
 			// document must not prevent adopting an unrelated service.
-			src, err := workspace.ReadSource(root, file)
+			src, err := readCandidate(root, file)
 			if err != nil {
 				c.Problem = err.Error()
 			} else {

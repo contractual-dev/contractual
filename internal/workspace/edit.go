@@ -96,9 +96,14 @@ func CreateIntent(root *os.Root, name, bump, message string) (string, error) {
 	if !slices.ContainsFunc(project.Contracts, func(c Contract) bool { return c.Name == name }) {
 		return "", fmt.Errorf("unknown contract %q", name)
 	}
-	_, previous, err := ReadPending(root.FS())
+	pending, previous, err := ReadPending(root.FS())
 	if err != nil {
 		return "", err
+	}
+	for _, intent := range pending {
+		if intent.Bumps[name] == Initial {
+			return "", fmt.Errorf("complete the initial approval of %s before requesting a version bump", name)
+		}
 	}
 	var names []string
 	for filename := range previous {

@@ -3,6 +3,8 @@
 package action
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,5 +74,46 @@ paths:
 	digest, err := artifacts.ReviewedDigest(p)
 	if err != nil || digest != ctx.Digest {
 		t.Fatalf("approved and reviewed digests differ: %s %s %v", digest, ctx.Digest, err)
+	}
+}
+
+func TestBooleanSourceReviewsAfterRegistration(t *testing.T) {
+	dir, _, commit := diffRepo(t)
+	repo := gitRepo(dir)
+	const file = "events/order.schema.json"
+	const producer = "acme/demo"
+	put(t, dir, file, "true")
+	put(t, dir, "contractual.yaml", "contracts:\n  orders:\n    source: "+file+"\n")
+	put(t, dir, ".contractual/contracts/orders/version.json", `{"version":"1.0.0"}`)
+	put(t, dir, ".contractual/changesets/initial-orders.md", "---\norders: initial\n---\nRegister orders.\n")
+	first, err := repo.planProposal(proposalRequest{1, producer, commit(), nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range first.Files {
+		if f.Content != nil {
+			put(t, dir, f.Path, *f.Content)
+		} else if err := os.Remove(filepath.Join(dir, f.Path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := commit()
+	put(t, dir, "README.md", "Unrelated change")
+	if retry, err := repo.planProposal(proposalRequest{1, producer, commit(), nil}); err != nil || len(retry.Files) != 0 {
+		t.Fatalf("unchanged boolean blocked the queue: %+v, %v", retry, err)
+	}
+	put(t, dir, file, `{"type":"string"}`)
+	local, err := CompareContract(dir, "orders", base)
+	if err != nil || local.Compatible == nil || *local.Compatible || local.SuggestedBump != "major" {
+		t.Fatalf("local narrowing: %+v, %v", local, err)
+	}
+	head := commit()
+	report := revisionResult{Repository: producer, Revisions: revisions{base, head, head}}
+	if issue := repo.reviewWorkspace(&report, base, false); issue != nil {
+		t.Fatal(issue)
+	}
+	if len(report.PR.Results) != 1 || report.PR.Results[0].SuggestedBump != "major" ||
+		len(report.Cumulative.Results) != 1 || report.Cumulative.Results[0].SuggestedBump != "major" {
+		t.Fatalf("missed narrowing: %+v", report)
 	}
 }

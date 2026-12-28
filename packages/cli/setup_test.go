@@ -188,3 +188,42 @@ func TestAdoptRefusesLegacyConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupRejectsUnreviewableReferencesBeforeWriting(t *testing.T) {
+	for _, tc := range []struct{ doc, reason string }{
+		{`{"type":"object","properties":{"child":{"$ref":"#"}}}`, "reference expansion limit"},
+		{`{"$ref":"money.json","description":"USD"}`, "unsupported reference or sibling"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			dir := setupFixture(t)
+			const file = "schemas/order.schema.json"
+			fixtureFile(t, dir, file, tc.doc)
+			fixtureFile(t, dir, "schemas/money.json", `{"type":"number"}`)
+			preview := setupRun(t, dir, "", 0, "project", "init", "--dry-run", "--format", "json")
+			if !strings.Contains(preview, tc.reason) || !strings.Contains(preview, paymentsFile) {
+				t.Errorf("missing diagnostic or unrelated candidate: %s", preview)
+			}
+			noWorkspace(t, dir)
+			got := setupRun(t, dir, "", 1, "project", "init", "--path", file, "--name", "orders", "--initial-version", "1.0.0", "--yes")
+			if !strings.Contains(got, tc.reason) || !strings.Contains(got, file) {
+				t.Fatal(got)
+			}
+			noWorkspace(t, dir)
+		})
+	}
+}
+
+func TestPendingRegistrationRejectsExtraBump(t *testing.T) {
+	dir := setupFixture(t)
+	setupRun(t, dir, "", 0, "project", "init", "--name", "orders", "--path", "schemas/order.schema.json", "--initial-version", "1.8.2", "--yes")
+	const intent = ".contractual/changesets/initial-orders.md"
+	before := setupRead(t, dir, intent)
+	diagnostic := setupRun(t, dir, "", 2, "changeset", "add", "--contract", "orders", "--bump", "patch", "--message", "Update the example.")
+	if !strings.Contains(diagnostic, "initial approval") {
+		t.Fatalf("missing next step: %q", diagnostic)
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, ".contractual", "changesets"))
+	if err != nil || len(entries) != 1 || setupRead(t, dir, intent) != before {
+		t.Fatalf("unexpected changeset edits: %v %v", entries, err)
+	}
+}
