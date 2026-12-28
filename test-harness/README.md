@@ -15,7 +15,7 @@ pnpm test:e2e
 
 | Command | What it verifies |
 | --- | --- |
-| `pnpm test:e2e --project=regression` | The 362 inherited case IDs, including the reactivated JSON Schema lint case R02-03. R11O-02 and R11O-03 now assert the corrected response behavior. |
+| `pnpm test:e2e --project=regression` | 358 executable cases trace back to 362 inherited IDs. Some workspace scenarios combine several IDs. R02-03 runs again, and R11O-02 and R11O-03 assert the corrected response behavior. |
 | `pnpm test:e2e --project=compatibility` | Four [OpenAPI acceptance cases](../acceptance/features/openapi-compatibility.feature) verify the exit status, finding, severity, counts and bump for request and response type edits. |
 
 The [scenario guide](../acceptance/README.md) explains the tags. Report these two projects separately. For a historical comparison, the baseline is commit `341235a`. A matching pass count cannot establish identical behavior.
@@ -26,7 +26,7 @@ Playwright runs independent scenarios and example rows in parallel with up to fo
 
 ## Offline project status and workspace setup
 
-On Linux with `strace` installed, the `project-status` project runs [project status](../acceptance/features/project-status.feature) and [workspace setup](../acceptance/features/workspace-setup.feature) together. Setup covers interactive and unattended initialization, adding local contracts and listing contracts with or without an npm manifest.
+On Linux with `strace` installed, the `project-status` project runs 19 cases across [project status](../acceptance/features/project-status.feature), [workspace setup](../acceptance/features/workspace-setup.feature) and [contract context](../acceptance/features/contract-context.feature). Setup covers interactive and unattended initialization, adding local contracts and listing contracts with or without an npm manifest.
 
 ```sh
 pnpm test:e2e --project=project-status

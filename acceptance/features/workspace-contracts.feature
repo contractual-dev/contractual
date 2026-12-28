@@ -30,7 +30,14 @@ Feature: Adopt another contract in an existing project
       | a validation bypass          | --name user --path schemas/user.schema.json --initial-version 0.5.0 --yes --skip-validation |
       | an already registered source | --name second --path schemas/order.schema.json --initial-version 0.5.0 --yes         |
 
-  @R18-07 @R18-08 @R18-09
+  @R18-08
+  Scenario: Look up one contract by its exact name in the terminal
+    Given a workspace tracking Orders at 1.0.0
+    And the workspace also tracks orders-archive and users
+    When I run "contractual contract list orders"
+    Then the terminal lists only orders at 1.0.0 as Git-only
+
+  @R18-07 @R18-09
   Scenario: List and filter contracts in a script
     Given a workspace tracking Orders at 1.0.0
     And a second registration for users
