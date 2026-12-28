@@ -36,6 +36,8 @@ paths:
         '200': {description: OK}
 `)
 	put(t, root, money, "type: object\nproperties:\n  currency: {$ref: '../../../shared/Currency.yaml'}\n")
+	// Commit the CRLF bytes verbatim even when the developer enables core.autocrlf.
+	put(t, root, ".gitattributes", currency+" -text\n")
 	put(t, root, currency, oldCurrency)
 	put(t, root, other, "unrelated")
 	first := commit()
