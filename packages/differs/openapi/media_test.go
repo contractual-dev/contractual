@@ -141,3 +141,31 @@ func TestOrdersMediaRequestBodyRequirement(t *testing.T) {
 		}
 	}
 }
+
+func TestOrdersMediaContainsBounds(t *testing.T) {
+	// [0,1] matches twice at minimum 0 but only once at minimum 1.
+	// With the cap, a tighter predicate can admit a previously invalid
+	// response and the reverse edit can reject a valid request.
+	for _, tc := range []struct {
+		name      string
+		input     bool
+		old, next int
+		cap       string
+		want      types.SuggestedBump
+	}{
+		{"capped request", true, 1, 0, `,"maxContains":1`, "major"},
+		{"capped response", false, 0, 1, `,"maxContains":1`, "major"},
+		{"uncapped request", true, 1, 0, "", "minor"},
+		{"uncapped response", false, 0, 1, "", "minor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := func(minimum int) *core.Object {
+				return ordersDocument(t, tc.input, fmt.Sprintf(`"application/json":{"schema":{"type":"array","contains":{"type":"integer","minimum":%d}%s}}`, minimum, tc.cap))
+			}
+			got := DiffOpenAPIObjects(doc(tc.old), doc(tc.next))
+			if got.SuggestedBump != tc.want || len(got.Changes) != 1 || !strings.HasSuffix(got.Changes[0].Path, "/schema/contains/minimum") {
+				t.Fatalf("want %s at contains/minimum, got %+v", tc.want, got)
+			}
+		})
+	}
+}

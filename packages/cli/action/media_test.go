@@ -58,3 +58,43 @@ components:
 		})
 	}
 }
+
+func TestOrdersMediaTerminalRef(t *testing.T) {
+	root, _, commit := diffRepo(t)
+	const spec = "orders.openapi.yaml"
+	const pointer = "/paths/~1orders/post/responses/201/content/application~1json/schema"
+	put(t, root, "contractual.yaml", "contracts:\n  orders-api:\n    source: "+spec+"\n")
+	put(t, root, ".contractual/contracts/orders-api/version.json", `{"version":"1.0.0"}`)
+	put(t, root, spec, `openapi: 3.1.0
+info: {title: Orders, version: 1.0.0}
+paths:
+  /orders:
+    post:
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+components:
+  schemas:
+    Order: {$ref: './shared.yaml#/Order'}
+`)
+	put(t, root, "shared.yaml", "Order: false\n")
+	base := commit()
+	put(t, root, "shared.yaml", "Order: true\n")
+	head := commit()
+	got, err := CompareContract(root, "orders-api", base)
+	if err != nil || got.SuggestedBump != "major" || len(got.Findings) != 1 || got.Findings[0].Pointer != pointer || got.Findings[0].Location != "shared.yaml#/Order" {
+		t.Errorf("wrong external schema location: %+v %v", got, err)
+	}
+	repo := gitRepo(root)
+	old := repo.workspaceAt(base)
+	c, _ := old.contract("orders-api")
+	_, findings, ok := compareContract("pr", c, old, repo.workspaceAt(head))
+	before := revisionLocation{base, "shared.yaml", 1, "/Order"}
+	after := revisionLocation{head, "shared.yaml", 1, "/Order"}
+	if !ok || len(findings) != 1 || findings[0].Before == nil || *findings[0].Before != before || findings[0].After == nil || *findings[0].After != after {
+		t.Fatalf("expected both sides to identify the shared schema, got %+v", findings)
+	}
+}

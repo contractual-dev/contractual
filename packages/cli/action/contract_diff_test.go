@@ -209,3 +209,16 @@ paths:
 		t.Fatalf("unsafe narrowing: %+v %v", r, err)
 	}
 }
+
+func TestContractDiffBooleanRootLocation(t *testing.T) {
+	dir, _, commit := diffRepo(t)
+	const prefix = ".contractual/contracts/orders/"
+	put(t, dir, prefix+"version.json", `{"version":"1.0.0"}`)
+	put(t, dir, prefix+"schema.json", "true")
+	base := commit()
+	put(t, dir, prefix+"schema.json", "false")
+	got, err := CompareContract(dir, "orders", base)
+	if err != nil || got.SuggestedBump != "major" || len(got.Findings) != 1 || got.Findings[0].Pointer != "" || got.Findings[0].Location != "schema.json#" {
+		t.Fatalf("expected a root pointer, got %+v %v", got, err)
+	}
+}
