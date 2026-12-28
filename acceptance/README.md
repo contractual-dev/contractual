@@ -28,7 +28,7 @@ for the [domain decision tests](../internal/ACCEPTANCE.md).
 | Compatibility | 4 | Request and response type direction |
 | Project status | 19 | Offline workspace discovery, setup and contract context |
 | Review | 71 | Orders response formats, local changes, proposals, history and CLI reports |
-| Registry | 41 | Disposable Verdaccio, consumer installs, conflicts and retries |
+| Registry | 42 | 41 product cases and one independent recorder qualification (`@observer`) |
 | [Action W1–W8](https://github.com/contractual-dev/action/tree/next/tests/acceptance) | 55 | GitHub behavior under controlled observations in the Action repository |
 
 These are inventory counts, independent of pass rates. Hosted GitHub events,

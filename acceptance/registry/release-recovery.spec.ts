@@ -33,6 +33,7 @@ import {
   put,
   run,
   scoped,
+  seed,
   sha,
   snapshot,
   source,
@@ -225,6 +226,11 @@ async function cloneForRetry(lab: Lab) {
 async function retryFirstApproval(lab: Lab) {
   lab.before = state(lab.checkout, lab.remote);
   await lab.publish(lab.r1, lab.checkout, lab.publisher);
+}
+
+function retryEvidence(hits: Hit[]) {
+  const submitted = uploads(hits);
+  return { submitted: submitted.length, accepted: submitted.filter(accepted).length };
 }
 
 async function expectRegistryReadback(lab: Lab) {
@@ -623,7 +629,7 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
       await And(
         'the retry makes no upload attempt for either package, including rejected attempts',
         async () => {
-          expect(uploads(lab.last.hits)).toHaveLength(0);
+          expect(retryEvidence(lab.last.hits)).toEqual({ submitted: 0, accepted: 0 });
         }
       );
       await And('the registry accepts no Orders uploads during the retry', async () => {
@@ -670,6 +676,55 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
         'it reads back and verifies both exact R1 versions successfully without attempting any upload',
         () => expectVerifiedRetry(lab)
       );
+    }
+  );
+
+  test(
+    ...Scenario('Qualify the registry recorder independently of the publisher'),
+    async ({ Given, When, Then, But, lab }) => {
+      let start = 0;
+      await Given('the retry identity reads both seeded archives through the recorder', async () => {
+        await lab.start();
+        for (const { name, version } of requests) await seed(lab.registry, version, name);
+        start = lab.requests.length;
+        for (const { name, version } of requests) {
+          const url = lab.registry.url + scoped(name) + '/-/' + name + '-' + version + '.tgz';
+          const response = await fetch(url, {
+            headers: { authorization: lab.registry.auth.get('second')! },
+            redirect: 'error',
+          });
+          expect(response.status).toBe(200);
+          await response.arrayBuffer();
+        }
+      });
+      await Then('the retry evidence shows zero submissions and zero acceptances', () => {
+        expect(retryEvidence(lab.requests.slice(start))).toEqual({ submitted: 0, accepted: 0 });
+      });
+      await But('without both recorded reads the recorder cannot certify a clean retry', () => {
+        const reads = lab.requests.slice(start);
+        expect(reads).toHaveLength(2);
+        for (const incomplete of [[], reads.slice(0, 1), reads.slice(1)]) {
+          expect.soft(() => retryEvidence(incomplete)).toThrow(/missing retry evidence/i);
+        }
+      });
+      await When('Verdaccio rejects an additional Orders PUT without an archive', async () => {
+        const response = await fetch(lab.registry.url + '@acme%2forders-api', {
+          method: 'PUT',
+          headers: {
+            authorization: lab.registry.auth.get('denied')!,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ name: scoped(orders), versions: {} }),
+          redirect: 'error',
+        });
+        await response.arrayBuffer();
+        expect(response.status).toBe(403);
+      });
+      await Then('the same retry check counts one submission and zero acceptances', () => {
+        const hits = lab.requests.slice(start);
+        expect(hits.at(-1)).toMatchObject({ method: 'PUT', forwarded: true, status: 403 });
+        expect(retryEvidence(hits)).toEqual({ submitted: 1, accepted: 0 });
+      });
     }
   );
 });
