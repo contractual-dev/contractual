@@ -3,11 +3,16 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/contractual-dev/contractual/packages/cli"
+	"github.com/contractual-dev/contractual/packages/cli/commands"
+	"github.com/contractual-dev/contractual/packages/cli/presentation"
 )
 
 func TestWorkspaceCommandGuidance(t *testing.T) {
@@ -42,6 +47,13 @@ func TestWorkspaceCommandGuidance(t *testing.T) {
 		if !strings.Contains(got, "contractual "+tc.redirect) || strings.Contains(got, "must be array") {
 			t.Errorf("%s: %s", tc.command, got)
 		}
+	}
+	var out, diag bytes.Buffer
+	runtime := commands.Runtime{Cwd: dir, Output: presentation.Output{Out: &out, Err: &diag}}
+	code := cli.Run([]string{"lint", "--format", "json"}, runtime, "test")
+	var report struct{ Error string }
+	if code != 1 || diag.Len() != 0 || json.Unmarshal(out.Bytes(), &report) != nil || !strings.Contains(report.Error, "contractual contract lint") {
+		t.Fatalf("invalid lint redirect: %d %s %s", code, out.String(), diag.String())
 	}
 	if setupRead(t, dir, "contractual.yaml") != original {
 		t.Fatal("redirect altered the workspace")
@@ -90,7 +102,11 @@ func TestChangesetPlanCoverage(t *testing.T) {
 				UncheckedContracts []string
 			}
 		}
-		if json.Unmarshal([]byte(data), &result) != nil || !result.Success || result.Coverage.Scope != "planned-contracts" || result.Coverage.UncheckedContracts == nil || !slices.Equal(result.Coverage.UncheckedContracts, unchecked) || len(result.Contracts) != planned {
+		if json.Unmarshal([]byte(data), &result) != nil || !result.Success || len(result.Contracts) != planned {
+			t.Fatalf("unexpected changeset plan: %s", data)
+		}
+		if result.Coverage.Scope != "planned-contracts" || result.Coverage.UncheckedContracts == nil ||
+			!slices.Equal(result.Coverage.UncheckedContracts, unchecked) {
 			t.Errorf("want %d planned and %v unchecked, got %s", planned, unchecked, data)
 		}
 		if planned == 1 && (len(result.Contracts) != 1 || result.Contracts[0].Name != "orders" || !result.Contracts[0].Covered) {
@@ -104,7 +120,7 @@ func TestChangesetPlanCoverage(t *testing.T) {
 	add("orders")
 	check(1, "billing", "users")
 	text := setupRun(t, dir, "", 0, "changeset", "plan")
-	for _, want := range []string{"orders 1.0.0 -> 1.1.0", "billing, users", "contractual contract diff <name>", "PR check"} {
+	for _, want := range []string{"orders 1.0.0 -> 1.1.0", "billing, users", "may be unchanged", "contractual contract diff <name>", "PR check"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %s", want, text)
 		}
