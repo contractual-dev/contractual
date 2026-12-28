@@ -16,6 +16,7 @@ import (
 	"github.com/contractual-dev/contractual/packages/cli/presentation"
 	"github.com/contractual-dev/contractual/packages/cli/prompts"
 	"github.com/contractual-dev/contractual/packages/cli/utils"
+	"github.com/contractual-dev/contractual/packages/internal/diagnostic"
 	"github.com/contractual-dev/contractual/packages/types"
 )
 
@@ -79,7 +80,7 @@ func versionPathDiagnostic(err error) string {
 	default:
 		return err.Error()
 	}
-	return fmt.Sprintf("%s, %s '%s'", message, pathErr.Op, pathErr.Path)
+	return fmt.Sprintf("%s, %s %s", message, pathErr.Op, diagnostic.Quote(pathErr.Path))
 }
 
 func (r Runtime) versionError(err error) int {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/contractual-dev/contractual/packages/differs/core"
+	"github.com/contractual-dev/contractual/packages/internal/diagnostic"
 )
 
 func schemaTypes(o *object) []string {
@@ -72,7 +73,7 @@ func (e *engine) schema(v *visit) {
 					display = string(encoded)
 				}
 			}
-			e.report("no-duplicated-enum-values", v.at.child("enum", fmt.Sprint(i)), fmt.Sprintf("Duplicated enum value found: '%s'.", display))
+			e.report("no-duplicated-enum-values", v.at.child("enum", fmt.Sprint(i)), "Duplicated enum value found: "+diagnostic.Quote(display)+".")
 		}
 		seen = append(seen, value)
 	}

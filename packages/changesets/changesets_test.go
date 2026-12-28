@@ -99,3 +99,11 @@ func TestChangesetNaming(t *testing.T) {
 		t.Fatalf("fallback=%q", got)
 	}
 }
+
+func TestQuotedBumpDiagnostic(t *testing.T) {
+	_, err := ParseChangeset("---\n\"a\\\"b\": \"x\\\"y\\nmore\"\n---")
+	const want = `Invalid bump type "x\"y\nmore" for contract "a\"b". Must be major, minor, patch.`
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}

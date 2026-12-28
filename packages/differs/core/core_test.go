@@ -287,3 +287,27 @@ func TestReferenceNonObjectSiblingsAndArrayPointers(t *testing.T) {
 		t.Fatalf("resolved properties: %s", marshal(t, properties))
 	}
 }
+
+func TestQuotedChangeMessages(t *testing.T) {
+	const value = "a\"b\\c\nline"
+	for _, tc := range []struct {
+		category ChangeType
+		want     string
+	}{
+		{"required-added", `Field "a\"b\\c\nline" made required`},
+		{"required-removed", `Field "a\"b\\c\nline" made optional`},
+		{"format-added", `Format "a\"b\\c\nline" added`},
+		{"format-removed", `Format "a\"b\\c\nline" removed`},
+		{"format-changed", `Format changed from "a\"b\\c\nline" to "a\"b\\c\nline"`},
+		{"enum-value-added", `Enum value "a\"b\\c\nline" added`},
+	} {
+		got := FormatChangeMessage(raw("/field", tc.category, value, value))
+		if want := tc.want + " at /field"; got != want {
+			t.Errorf("%s: got %q, want %q", tc.category, got, want)
+		}
+	}
+	got := FormatChangeMessage(raw(`/max"Size`, "constraint-tightened", 2, 1))
+	if want := `Constraint "max\"Size" tightened from 2 to 1 at /max"Size`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

@@ -162,7 +162,7 @@ func ParseChangeset(content string) (ParsedChangesetContent, error) {
 			value = value.Alias
 		}
 		if value.Kind != yaml.ScalarNode || value.Tag != "!!str" || !types.IsBumpType(value.Value) {
-			return ParsedChangesetContent{}, &ChangesetParseError{Message: fmt.Sprintf("Invalid bump type \"%s\" for contract \"%s\". Must be major, minor, patch.", yamlJSString(value), name)}
+			return ParsedChangesetContent{}, &ChangesetParseError{Message: fmt.Sprintf("Invalid bump type %q for contract %q. Must be major, minor, patch.", yamlJSString(value), name)}
 		}
 		result.Bumps[name] = types.BumpType(value.Value)
 	}

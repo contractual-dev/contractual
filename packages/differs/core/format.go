@@ -2,7 +2,10 @@
 
 package core
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 func FormatChangeMessage(change RawChange) string {
 	pathDisplay := decodeJSONPointer(displayRoot(change.Path))
@@ -15,10 +18,10 @@ func FormatChangeMessage(change RawChange) string {
 		return "Property removed at " + pathDisplay
 
 	case "required-added":
-		return "Field \"" + JSString(newValue) + "\" made required at " + pathDisplay
+		return "Field " + strconv.Quote(JSString(newValue)) + " made required at " + pathDisplay
 
 	case "required-removed":
-		return "Field \"" + JSString(oldValue) + "\" made optional at " + pathDisplay
+		return "Field " + strconv.Quote(JSString(oldValue)) + " made optional at " + pathDisplay
 
 	case "type-changed":
 		return "Type changed from " + formatValue(oldValue) + " to " + formatValue(newValue) + " at " + pathDisplay
@@ -48,13 +51,13 @@ func FormatChangeMessage(change RawChange) string {
 		return formatConstraintMessage(change, "loosened", pathDisplay)
 
 	case "format-added":
-		return "Format \"" + JSString(newValue) + "\" added at " + pathDisplay
+		return "Format " + strconv.Quote(JSString(newValue)) + " added at " + pathDisplay
 
 	case "format-removed":
-		return "Format \"" + JSString(oldValue) + "\" removed at " + pathDisplay
+		return "Format " + strconv.Quote(JSString(oldValue)) + " removed at " + pathDisplay
 
 	case "format-changed":
-		return "Format changed from \"" + JSString(oldValue) + "\" to \"" + JSString(newValue) + "\" at " + pathDisplay
+		return "Format changed from " + strconv.Quote(JSString(oldValue)) + " to " + strconv.Quote(JSString(newValue)) + " at " + pathDisplay
 
 	case "additional-properties-denied":
 		return "Additional properties denied at " + pathDisplay
@@ -200,7 +203,7 @@ func decodeJSONPointer(path string) string {
 
 func formatValue(value any) string {
 	if str, ok := value.(string); ok {
-		return "\"" + str + "\""
+		return strconv.Quote(str)
 	}
 	if IsSchemaObject(value) {
 		data, _ := StringifyJSON(value)
@@ -224,7 +227,7 @@ func formatConstraintMessage(change RawChange, direction, pathDisplay string) st
 	prefix := "Constraint"
 	segments := strings.Split(change.Path, "/")
 	if name := segments[len(segments)-1]; name != "" {
-		prefix += " \"" + name + "\""
+		prefix += " " + strconv.Quote(name)
 	}
 	oldValue, newValue := "none", "none"
 	if change.OldValue.IsSet() {
