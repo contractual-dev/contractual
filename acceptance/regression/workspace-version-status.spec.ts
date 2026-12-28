@@ -139,12 +139,15 @@ Feature(base, 'acceptance/features/workspace-version-status.feature', ({ test, S
       });
       await When('I run "contractual status"', () => workspace.run('contractual status'));
       await Then('the command succeeds', () => expectSuccess(workspace));
-      await And('the projections include a major release at 2.0.0 and a patch at 1.5.1', () => {
-        const report = workspace.result.stdout;
-        expect(report).toContain('2.0.0');
-        expect(report).toContain('1.5.1');
-        expect(report).toMatch(/major/i);
-        expect(report).toMatch(/patch/i);
+      await And('order-schema shows a major bump from 1.0.0 to 2.0.0', () => {
+        expect(workspace.result.stdout).toMatch(
+          /^\s*order-schema\b.*\r?\n\s*v1\.0\.0 -> v2\.0\.0 \(major\)\s*$/m
+        );
+      });
+      await And('user-schema shows a patch bump from 1.5.0 to 1.5.1', () => {
+        expect(workspace.result.stdout).toMatch(
+          /^\s*user-schema\b.*\r?\n\s*v1\.5\.0 -> v1\.5\.1 \(patch\)\s*$/m
+        );
       });
     }
   );

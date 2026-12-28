@@ -15,7 +15,7 @@ Keep all six legacy [status scenarios](https://github.com/contractual-dev/contra
 | R06-05 | 3 | Two proposals and the highest resulting bump | 91–118 |
 | R06-06 | 2 | Configuration or initialization hint | 13–25 |
 
-In an isolated run, changing one status observation per scenario at a time produced 6, 6, 5, 3 and 3 failures over five passes. Each of the 23 changes was detected. Swapping the two recorded versions **survived R06-01**. The assertions checked token presence. R06-03 likewise does not bind every projected value to a contract.
+In an isolated run, changing one status observation per scenario at a time produced 6, 6, 5, 3 and 3 failures over five passes. Each of the 23 changes was detected. Swapping the two recorded versions **survived R06-01**. The assertions checked token presence. At the audited revision R06-03 also checked both projections and bump labels without tying them to a contract.
 
 [C02](https://github.com/contractual-dev/contractual/blob/fd7707355447e9a72ac2ae27a957f578d81088a6/acceptance/features/project-status.feature) checks `contractual project status` offline. It covers an uninstalled external dependency, an unresolved local name and a configuration-free workspace with and without per-contract `version.json`. It verifies network and checkout effects. It replaces none of the history and projection checks. The Linux project-status run passed all 19 examples across the project, including the three C02 scenarios.
 
@@ -66,6 +66,8 @@ contractual contract add --name test --path test.json --initial-version 1.0.0 -y
 The original invocation exits 1 at option parsing. With supported flags the missing source causes exit 1. After creating that file the same command succeeds without a separate initialization step. Restoring the old initialization error would encode the wrong requirement.
 
 ## Corrective coverage after fd77073
+
+The R06-03 control uses the real `contractual status` output. In a disposable checkout, swap only the projected versions in the two contract rows. In a separate run, swap only the parenthesized bump labels. Keep the pending changeset text intact. At `deeb124d` both substitutions passed all 28 focused examples. The revised assertions check the current version, next version and bump under each contract name. All six unmodified status examples passed. Each substitution now fails R06-03 alone. Swapping recorded versions still fails R06-01 alone.
 
 The accompanying [initialization](../features/workspace-initialization.feature), [status](../features/workspace-version-status.feature) and [registration](../features/workspace-contracts.feature) scenarios check version announcements, paired status values, specific failure reasons and exits, first registration after a missing source, and filtered and unfiltered JSON exits. These scenarios retain the current command syntax and explicitly test rejection of retired options.
 
