@@ -63,8 +63,8 @@ components:
 				t.Fatal(err)
 			}
 			want := map[string]types.ChangeSeverity{
-				"/paths/~1pets/post/requestBody/content/schema/properties/id/type":   tc.request,
-				"/paths/~1pets/post/responses/200/content/schema/properties/id/type": tc.response,
+				"/paths/~1pets/post/requestBody/content/application~1json/schema/properties/id/type":   tc.request,
+				"/paths/~1pets/post/responses/200/content/application~1json/schema/properties/id/type": tc.response,
 			}
 			if len(got.Changes) != len(want) {
 				t.Fatalf("want one change per use of Pet, got %+v", got.Changes)

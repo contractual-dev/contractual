@@ -14,12 +14,20 @@ import (
 // Resolve only the exact references traced by Select. Cycles, ambiguous
 // sibling constraints and excessive expansions cannot establish compatibility.
 func ResolveDocument(source Source) (any, error) {
+	doc, _, err := ResolveWithSelection(source)
+	return doc, err
+}
+
+// ResolveWithSelection retains the exact offline graph used for expansion so
+// reviewers can trace a resolved pointer back to its original file.
+func ResolveWithSelection(source Source) (any, Selection, error) {
 	s := selectSource(source, nil)
 	if s.out.Problem != "" {
-		return nil, errors.New(s.out.Problem)
+		return nil, s.out, errors.New(s.out.Problem)
 	}
 	budget := 250000
-	return s.expand(s.docs[source.Entrypoint], source.Entrypoint, "", 0, &budget)
+	doc, err := s.expand(s.docs[source.Entrypoint], source.Entrypoint, "", 0, &budget)
+	return doc, s.out, err
 }
 
 func (s *selector) expand(value any, file, pointer string, depth int, budget *int) (any, error) {

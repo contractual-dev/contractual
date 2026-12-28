@@ -14,7 +14,6 @@ import (
 	"testing/fstest"
 
 	"github.com/contractual-dev/contractual/internal/adapters/git"
-	"github.com/contractual-dev/contractual/internal/locations"
 	"github.com/contractual-dev/contractual/internal/releases"
 	"github.com/contractual-dev/contractual/internal/versioning"
 	"github.com/contractual-dev/contractual/internal/workspace"
@@ -334,27 +333,19 @@ func (repo gitRepo) reviewWorkspace(report *revisionResult, from string, strict 
 }
 
 func compareContract(scope string, c workspace.Contract, old, next *revisionWorkspace) (types.DiffResult, []revisionFinding, bool) {
-	file := path.Join(".contractual/contracts", c.Name, c.Entrypoint)
-	if c.Source != "" {
-		file = c.Source
+	left, oldIndex, err := indexedDocument(old, c)
+	if err != nil {
+		return types.DiffResult{}, nil, false
 	}
-	before, after := old.files[file], next.files[file]
-	if before == nil || after == nil {
+	right, newIndex, err := indexedDocument(next, c)
+	if err != nil {
 		return types.DiffResult{}, nil, false
 	}
 	kind := types.ContractType(c.Type)
-	parse := func(w *revisionWorkspace, data []byte) (any, bool) {
-		if c.Source == "" {
-			doc := parseDocument(data, kind)
-			return doc, doc != nil
-		}
-		doc, err := comparisonDocument(w, c)
-		return doc, err == nil
-	}
-	left, leftOK := parse(old, before.Data)
-	right, rightOK := parse(next, after.Data)
-	if !leftOK || !rightOK {
-		return types.DiffResult{}, nil, false
+	// Managed sources are indexed relative to their contract directory.
+	prefix := ""
+	if c.Source == "" {
+		prefix = path.Join(".contractual/contracts", c.Name) + "/"
 	}
 	var result types.DiffResult
 	var oldAPI, newAPI *core.Object
@@ -387,19 +378,17 @@ func compareContract(scope string, c workspace.Contract, old, next *revisionWork
 		result.SuggestedBump = types.SuggestedBumpNone
 		return result, nil, true
 	}
-	oldIndex := locations.Parse(file, before.Data)
-	newIndex := locations.Parse(file, after.Data)
 	var findings []revisionFinding
 	for _, change := range result.Changes {
 		f := revisionFinding{
 			Scope: scope, Contract: c.Name, Category: change.Category,
 			Severity: change.Severity, Message: change.Message, Path: change.Path,
 		}
-		if loc, ok := oldIndex.Locate(change.Path); ok {
-			f.Before = &revisionLocation{old.sha, file, loc.Line, loc.Pointer}
+		if loc, ok := oldIndex(change.Path); ok {
+			f.Before = &revisionLocation{old.sha, prefix + loc.Path, loc.Line, loc.Pointer}
 		}
-		if loc, ok := newIndex.Locate(change.Path); ok {
-			f.After = &revisionLocation{next.sha, file, loc.Line, loc.Pointer}
+		if loc, ok := newIndex(change.Path); ok {
+			f.After = &revisionLocation{next.sha, prefix + loc.Path, loc.Line, loc.Pointer}
 		}
 		if kind == types.ContractTypeOpenAPI {
 			f.Operation = affectedOperation(change.Path, oldAPI, newAPI)

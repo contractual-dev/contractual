@@ -276,14 +276,14 @@ func TestChangeTypeSeverityCompatibility(t *testing.T) {
 		types.SeverityBreaking: `property-removed required-added type-changed type-narrowed enum-value-removed enum-added
 			constraint-tightened additional-properties-denied items-changed min-items-increased max-items-decreased ref-target-changed
 			dependent-required-added anyof-option-added oneof-option-added allof-member-added not-schema-changed path-removed
-			operation-removed parameter-required-added parameter-removed parameter-required-changed request-body-added response-removed security-changed`,
+			operation-removed parameter-required-added parameter-removed parameter-required-changed request-body-removed request-body-required-added media-type-removed response-removed security-changed`,
 		types.SeverityNonBreaking: `property-added required-removed type-widened enum-value-added enum-removed constraint-loosened
 			additional-properties-allowed additional-properties-changed dependent-required-removed anyof-option-removed oneof-option-removed
-			allof-member-removed parameter-added path-added operation-added request-body-removed response-added server-changed`,
+			allof-member-removed parameter-added path-added operation-added request-body-added request-body-required-removed media-type-added response-added server-changed`,
 		types.SeverityPatch: `format-added format-removed format-changed description-changed title-changed default-changed examples-changed
 			deprecated-changed read-only-changed write-only-changed content-encoding-changed content-media-type-changed content-schema-changed`,
 		types.SeverityUnknown: `property-names-changed dependent-schemas-changed unevaluated-properties-changed unevaluated-items-changed
-			min-contains-changed max-contains-changed if-then-else-changed composition-changed parameter-schema-changed response-schema-changed unknown-change`,
+			min-contains-changed max-contains-changed if-then-else-changed composition-changed parameter-schema-changed response-schema-changed media-schema-added media-schema-removed media-schema-changed unknown-change`,
 	}
 	expected := make(map[types.ChangeType]types.ChangeSeverity)
 	for severity, group := range groups {

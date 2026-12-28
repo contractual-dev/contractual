@@ -16,6 +16,7 @@ import (
 
 	"github.com/contractual-dev/contractual/internal/adapters/git"
 	"github.com/contractual-dev/contractual/internal/artifacts"
+	"github.com/contractual-dev/contractual/internal/locations"
 	"github.com/contractual-dev/contractual/internal/registry"
 	"github.com/contractual-dev/contractual/internal/releases"
 	"github.com/contractual-dev/contractual/internal/workspace"
@@ -68,7 +69,7 @@ func CompareContract(dir, name, since string) (ContractComparison, error) {
 		return fail("baseline-unavailable", err)
 	}
 	result.BaseSHA = base
-	right, err := comparisonDocument(current, after)
+	right, newIndex, err := indexedDocument(current, after)
 	if err != nil {
 		return fail("working-document", fmt.Errorf("check the working document: %w", err))
 	}
@@ -84,7 +85,7 @@ func CompareContract(dir, name, since string) (ContractComparison, error) {
 	if !ok || before.Type != after.Type {
 		return fail("incompatible-baseline", errors.New("the baseline must contain the same contract name and schema type"))
 	}
-	left, err := comparisonDocument(previous, before)
+	left, oldIndex, err := indexedDocument(previous, before)
 	if err != nil {
 		return fail("baseline-document", fmt.Errorf("check the baseline document: %w", err))
 	}
@@ -98,12 +99,22 @@ func CompareContract(dir, name, since string) (ContractComparison, error) {
 		if severity == "compatible" {
 			severity = "non-breaking"
 		}
-		entry := after.Entrypoint
+		primary := newIndex
 		if f.Change == "removed" {
-			entry = before.Entrypoint
+			primary = oldIndex
+		}
+		// A modified constraint can disappear (e.g. a type widening).
+		// Never construct a link to a node that was not authored.
+		loc, ok := primary(f.Pointer)
+		if !ok && f.Change == "modified" {
+			loc, ok = oldIndex(f.Pointer)
+		}
+		location := ""
+		if ok {
+			location = loc.Path + "#" + loc.Pointer
 		}
 		result.Findings = append(result.Findings, ContractFinding{
-			Finding: f, Severity: severity, Location: entry + "#" + f.Pointer,
+			Finding: f, Severity: severity, Location: location,
 		})
 	}
 	return result, nil
@@ -202,34 +213,39 @@ func workingContracts(dir string) (*revisionWorkspace, error) {
 }
 
 func comparisonDocument(w *revisionWorkspace, c workspace.Contract) (any, error) {
+	doc, _, err := indexedDocument(w, c)
+	return doc, err
+}
+
+func indexedDocument(w *revisionWorkspace, c workspace.Contract) (any, locations.Lookup, error) {
 	source, err := w.documentSource(c)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	source.Manifest = source.Files["package.json"]
-	doc, err := artifacts.ResolveDocument(source)
+	doc, selection, err := artifacts.ResolveWithSelection(source)
 	if err != nil {
 		// Include only contract-relative filenames from the resolution chain,
 		// never the raw reference (which could contain URL credentials).
 		where := c.Entrypoint
-		if s := artifacts.Select(source); len(s.Chain) > 0 {
-			if v := s.Chain[len(s.Chain)-1]; fs.ValidPath(v) && !strings.ContainsAny(v, "?#:%\\") {
+		if len(selection.Chain) > 0 {
+			if v := selection.Chain[len(selection.Chain)-1]; fs.ValidPath(v) && !strings.ContainsAny(v, "?#:%\\") {
 				where = v
 			}
 		}
-		return nil, fmt.Errorf("%q: %w", where, err)
+		return nil, nil, fmt.Errorf("%q: %w", where, err)
 	}
 	if c.Type == "openapi" {
 		root, ok := core.AsObject(doc)
 		if !ok {
-			return nil, errors.New("expected an OpenAPI object")
+			return nil, nil, errors.New("expected an OpenAPI object")
 		}
 		version, _ := root.Get("openapi").(string)
 		if (!strings.HasPrefix(version, "3.0.") && !strings.HasPrefix(version, "3.1.")) || !root.Has("info") {
-			return nil, errors.New("expected an OpenAPI 3.0 or 3.1 entrypoint with info")
+			return nil, nil, errors.New("expected an OpenAPI 3.0 or 3.1 entrypoint with info")
 		}
 	}
-	return doc, nil
+	return doc, locations.Index(source.Entrypoint, selection), nil
 }
 
 var displayID = regexp.MustCompile(`^[0-9a-f]{7}-[a-z]+-[a-z]+-[a-z]+$`)

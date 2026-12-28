@@ -67,55 +67,100 @@
       "contract": "",
       "changes": [
         {
-          "path": "/paths/~1store~1order/post/requestBody/content/schema/properties/id/type",
+          "path": "/paths/~1store~1order/post/requestBody/content/application~1json/schema/properties/id/type",
           "severity": "breaking",
           "category": "type-changed",
-          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order]/post/requestBody/content/schema/properties/id/type",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order]/post/requestBody/content/[application/json]/schema/properties/id/type",
           "oldValue": "integer",
           "newValue": "string"
         },
         {
-          "path": "/paths/~1store~1order/post/requestBody/content/schema/properties/id/format",
+          "path": "/paths/~1store~1order/post/requestBody/content/application~1json/schema/properties/id/format",
           "severity": "patch",
           "category": "format-removed",
-          "message": "Format \"int64\" removed at /paths/[/store/order]/post/requestBody/content/schema/properties/id/format",
+          "message": "Format \"int64\" removed at /paths/[/store/order]/post/requestBody/content/[application/json]/schema/properties/id/format",
           "oldValue": "int64"
         },
         {
-          "path": "/paths/~1store~1order/post/responses/200/content/schema/properties/id/type",
+          "path": "/paths/~1store~1order/post/requestBody/content/application~1xml/schema/properties/id/type",
           "severity": "breaking",
           "category": "type-changed",
-          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order]/post/responses/200/content/schema/properties/id/type",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order]/post/requestBody/content/[application/xml]/schema/properties/id/type",
           "oldValue": "integer",
           "newValue": "string"
         },
         {
-          "path": "/paths/~1store~1order/post/responses/200/content/schema/properties/id/format",
+          "path": "/paths/~1store~1order/post/requestBody/content/application~1xml/schema/properties/id/format",
           "severity": "patch",
           "category": "format-removed",
-          "message": "Format \"int64\" removed at /paths/[/store/order]/post/responses/200/content/schema/properties/id/format",
+          "message": "Format \"int64\" removed at /paths/[/store/order]/post/requestBody/content/[application/xml]/schema/properties/id/format",
           "oldValue": "int64"
         },
         {
-          "path": "/paths/~1store~1order~1{orderId}/get/responses/200/content/schema/properties/id/type",
+          "path": "/paths/~1store~1order/post/requestBody/content/application~1x-www-form-urlencoded/schema/properties/id/type",
           "severity": "breaking",
           "category": "type-changed",
-          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order/{orderId}]/get/responses/200/content/schema/properties/id/type",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order]/post/requestBody/content/[application/x-www-form-urlencoded]/schema/properties/id/type",
           "oldValue": "integer",
           "newValue": "string"
         },
         {
-          "path": "/paths/~1store~1order~1{orderId}/get/responses/200/content/schema/properties/id/format",
+          "path": "/paths/~1store~1order/post/requestBody/content/application~1x-www-form-urlencoded/schema/properties/id/format",
           "severity": "patch",
           "category": "format-removed",
-          "message": "Format \"int64\" removed at /paths/[/store/order/{orderId}]/get/responses/200/content/schema/properties/id/format",
+          "message": "Format \"int64\" removed at /paths/[/store/order]/post/requestBody/content/[application/x-www-form-urlencoded]/schema/properties/id/format",
+          "oldValue": "int64"
+        },
+        {
+          "path": "/paths/~1store~1order/post/responses/200/content/application~1json/schema/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order]/post/responses/200/content/[application/json]/schema/properties/id/type",
+          "oldValue": "integer",
+          "newValue": "string"
+        },
+        {
+          "path": "/paths/~1store~1order/post/responses/200/content/application~1json/schema/properties/id/format",
+          "severity": "patch",
+          "category": "format-removed",
+          "message": "Format \"int64\" removed at /paths/[/store/order]/post/responses/200/content/[application/json]/schema/properties/id/format",
+          "oldValue": "int64"
+        },
+        {
+          "path": "/paths/~1store~1order~1{orderId}/get/responses/200/content/application~1json/schema/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order/{orderId}]/get/responses/200/content/[application/json]/schema/properties/id/type",
+          "oldValue": "integer",
+          "newValue": "string"
+        },
+        {
+          "path": "/paths/~1store~1order~1{orderId}/get/responses/200/content/application~1json/schema/properties/id/format",
+          "severity": "patch",
+          "category": "format-removed",
+          "message": "Format \"int64\" removed at /paths/[/store/order/{orderId}]/get/responses/200/content/[application/json]/schema/properties/id/format",
+          "oldValue": "int64"
+        },
+        {
+          "path": "/paths/~1store~1order~1{orderId}/get/responses/200/content/application~1xml/schema/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/store/order/{orderId}]/get/responses/200/content/[application/xml]/schema/properties/id/type",
+          "oldValue": "integer",
+          "newValue": "string"
+        },
+        {
+          "path": "/paths/~1store~1order~1{orderId}/get/responses/200/content/application~1xml/schema/properties/id/format",
+          "severity": "patch",
+          "category": "format-removed",
+          "message": "Format \"int64\" removed at /paths/[/store/order/{orderId}]/get/responses/200/content/[application/xml]/schema/properties/id/format",
           "oldValue": "int64"
         }
       ],
       "summary": {
-        "breaking": 3,
+        "breaking": 6,
         "nonBreaking": 0,
-        "patch": 3,
+        "patch": 6,
         "unknown": 0
       },
       "suggestedBump": "major"
@@ -152,10 +197,10 @@
       "contract": "",
       "changes": [
         {
-          "path": "/paths/~1agents/post/responses/200/content/schema/required",
+          "path": "/paths/~1agents/post/responses/200/content/application~1json/schema/required",
           "severity": "breaking",
           "category": "required-removed",
-          "message": "Field \"goals\" made optional at /paths/[/agents]/post/responses/200/content/schema/required",
+          "message": "Field \"goals\" made optional at /paths/[/agents]/post/responses/200/content/[application/json]/schema/required",
           "oldValue": "goals"
         }
       ],
@@ -175,10 +220,10 @@
       "contract": "",
       "changes": [
         {
-          "path": "/paths/~1agents/post/requestBody/content/schema/required",
+          "path": "/paths/~1agents/post/requestBody/content/application~1json/schema/required",
           "severity": "non-breaking",
           "category": "required-removed",
-          "message": "Field \"goals\" made optional at /paths/[/agents]/post/requestBody/content/schema/required",
+          "message": "Field \"goals\" made optional at /paths/[/agents]/post/requestBody/content/[application/json]/schema/required",
           "oldValue": "goals"
         }
       ],
@@ -221,10 +266,10 @@
       "contract": "",
       "changes": [
         {
-          "path": "/paths/~1pets/get/responses/200/content/schema/items/properties/tag/type",
+          "path": "/paths/~1pets/get/responses/200/content/application~1json/schema/items/properties/tag/type",
           "severity": "non-breaking",
           "category": "type-narrowed",
-          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets]/get/responses/200/content/schema/items/properties/tag/type",
+          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets]/get/responses/200/content/[application/json]/schema/items/properties/tag/type",
           "oldValue": [
             "string",
             "null"
@@ -232,10 +277,10 @@
           "newValue": "string"
         },
         {
-          "path": "/paths/~1pets/post/responses/201/content/schema/properties/tag/type",
+          "path": "/paths/~1pets/post/responses/201/content/application~1json/schema/properties/tag/type",
           "severity": "non-breaking",
           "category": "type-narrowed",
-          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets]/post/responses/201/content/schema/properties/tag/type",
+          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets]/post/responses/201/content/[application/json]/schema/properties/tag/type",
           "oldValue": [
             "string",
             "null"
@@ -243,10 +288,10 @@
           "newValue": "string"
         },
         {
-          "path": "/paths/~1pets~1{petId}/get/responses/200/content/schema/properties/tag/type",
+          "path": "/paths/~1pets~1{petId}/get/responses/200/content/application~1json/schema/properties/tag/type",
           "severity": "non-breaking",
           "category": "type-narrowed",
-          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets/{petId}]/get/responses/200/content/schema/properties/tag/type",
+          "message": "Type narrowed from [\"string\",\"null\"] to \"string\" at /paths/[/pets/{petId}]/get/responses/200/content/[application/json]/schema/properties/tag/type",
           "oldValue": [
             "string",
             "null"
@@ -270,10 +315,10 @@
       "contract": "",
       "changes": [
         {
-          "path": "/paths/~1pets/get/responses/200/content/schema/items/properties/id/type",
+          "path": "/paths/~1pets/get/responses/200/content/application~1json/schema/items/properties/id/type",
           "severity": "breaking",
           "category": "type-widened",
-          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets]/get/responses/200/content/schema/items/properties/id/type",
+          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets]/get/responses/200/content/[application/json]/schema/items/properties/id/type",
           "oldValue": "integer",
           "newValue": [
             "integer",
@@ -281,10 +326,10 @@
           ]
         },
         {
-          "path": "/paths/~1pets/post/responses/201/content/schema/properties/id/type",
+          "path": "/paths/~1pets/post/responses/201/content/application~1json/schema/properties/id/type",
           "severity": "breaking",
           "category": "type-widened",
-          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets]/post/responses/201/content/schema/properties/id/type",
+          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets]/post/responses/201/content/[application/json]/schema/properties/id/type",
           "oldValue": "integer",
           "newValue": [
             "integer",
@@ -292,10 +337,10 @@
           ]
         },
         {
-          "path": "/paths/~1pets~1{petId}/get/responses/200/content/schema/properties/id/type",
+          "path": "/paths/~1pets~1{petId}/get/responses/200/content/application~1json/schema/properties/id/type",
           "severity": "breaking",
           "category": "type-widened",
-          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets/{petId}]/get/responses/200/content/schema/properties/id/type",
+          "message": "Type widened from \"integer\" to [\"integer\",\"string\"] at /paths/[/pets/{petId}]/get/responses/200/content/[application/json]/schema/properties/id/type",
           "oldValue": "integer",
           "newValue": [
             "integer",
@@ -349,10 +394,10 @@
       "contract": "",
       "changes": [
         {
-          "path": "/paths/~1categories/get/responses/200/content/schema/items/properties/id/type",
+          "path": "/paths/~1categories/get/responses/200/content/application~1json/schema/items/properties/id/type",
           "severity": "breaking",
           "category": "type-changed",
-          "message": "Type changed from \"integer\" to \"string\" at /paths/[/categories]/get/responses/200/content/schema/items/properties/id/type",
+          "message": "Type changed from \"integer\" to \"string\" at /paths/[/categories]/get/responses/200/content/[application/json]/schema/items/properties/id/type",
           "oldValue": "integer",
           "newValue": "string"
         }

@@ -167,22 +167,29 @@ const (
 	// Legacy composition (for backward compat)
 	ChangeTypeCompositionChanged ChangeType = "composition-changed"
 	// OpenAPI structural changes
-	ChangeTypePathAdded                ChangeType = "path-added"
-	ChangeTypePathRemoved              ChangeType = "path-removed"
-	ChangeTypeOperationAdded           ChangeType = "operation-added"
-	ChangeTypeOperationRemoved         ChangeType = "operation-removed"
-	ChangeTypeParameterAdded           ChangeType = "parameter-added"
-	ChangeTypeParameterRequiredAdded   ChangeType = "parameter-required-added"
-	ChangeTypeParameterRemoved         ChangeType = "parameter-removed"
-	ChangeTypeParameterRequiredChanged ChangeType = "parameter-required-changed"
-	ChangeTypeParameterSchemaChanged   ChangeType = "parameter-schema-changed"
-	ChangeTypeRequestBodyAdded         ChangeType = "request-body-added"
-	ChangeTypeRequestBodyRemoved       ChangeType = "request-body-removed"
-	ChangeTypeResponseAdded            ChangeType = "response-added"
-	ChangeTypeResponseRemoved          ChangeType = "response-removed"
-	ChangeTypeResponseSchemaChanged    ChangeType = "response-schema-changed"
-	ChangeTypeSecurityChanged          ChangeType = "security-changed"
-	ChangeTypeServerChanged            ChangeType = "server-changed"
+	ChangeTypePathAdded                  ChangeType = "path-added"
+	ChangeTypePathRemoved                ChangeType = "path-removed"
+	ChangeTypeOperationAdded             ChangeType = "operation-added"
+	ChangeTypeOperationRemoved           ChangeType = "operation-removed"
+	ChangeTypeParameterAdded             ChangeType = "parameter-added"
+	ChangeTypeParameterRequiredAdded     ChangeType = "parameter-required-added"
+	ChangeTypeParameterRemoved           ChangeType = "parameter-removed"
+	ChangeTypeParameterRequiredChanged   ChangeType = "parameter-required-changed"
+	ChangeTypeParameterSchemaChanged     ChangeType = "parameter-schema-changed"
+	ChangeTypeRequestBodyAdded           ChangeType = "request-body-added"
+	ChangeTypeRequestBodyRemoved         ChangeType = "request-body-removed"
+	ChangeTypeRequestBodyRequiredAdded   ChangeType = "request-body-required-added"
+	ChangeTypeRequestBodyRequiredRemoved ChangeType = "request-body-required-removed"
+	ChangeTypeMediaTypeAdded             ChangeType = "media-type-added"
+	ChangeTypeMediaTypeRemoved           ChangeType = "media-type-removed"
+	ChangeTypeMediaSchemaAdded           ChangeType = "media-schema-added"
+	ChangeTypeMediaSchemaRemoved         ChangeType = "media-schema-removed"
+	ChangeTypeMediaSchemaChanged         ChangeType = "media-schema-changed"
+	ChangeTypeResponseAdded              ChangeType = "response-added"
+	ChangeTypeResponseRemoved            ChangeType = "response-removed"
+	ChangeTypeResponseSchemaChanged      ChangeType = "response-schema-changed"
+	ChangeTypeSecurityChanged            ChangeType = "security-changed"
+	ChangeTypeServerChanged              ChangeType = "server-changed"
 	// Catch-all for unrecognized changes
 	ChangeTypeUnknownChange ChangeType = "unknown-change"
 )
@@ -250,23 +257,30 @@ var ChangeTypeSeverity = map[ChangeType]ChangeSeverity{
 	ChangeTypeIfThenElseChanged:            SeverityUnknown,
 	ChangeTypeCompositionChanged:           SeverityUnknown,
 	// OpenAPI structural changes
-	ChangeTypePathRemoved:              SeverityBreaking,
-	ChangeTypeOperationRemoved:         SeverityBreaking,
-	ChangeTypeParameterAdded:           SeverityNonBreaking,
-	ChangeTypeParameterRequiredAdded:   SeverityBreaking,
-	ChangeTypeParameterRemoved:         SeverityBreaking,
-	ChangeTypeParameterRequiredChanged: SeverityBreaking,
-	ChangeTypeRequestBodyAdded:         SeverityBreaking,
-	ChangeTypeResponseRemoved:          SeverityBreaking,
-	ChangeTypeSecurityChanged:          SeverityBreaking,
-	ChangeTypePathAdded:                SeverityNonBreaking,
-	ChangeTypeOperationAdded:           SeverityNonBreaking,
-	ChangeTypeRequestBodyRemoved:       SeverityNonBreaking,
-	ChangeTypeResponseAdded:            SeverityNonBreaking,
-	ChangeTypeServerChanged:            SeverityNonBreaking,
-	ChangeTypeParameterSchemaChanged:   SeverityUnknown,
-	ChangeTypeResponseSchemaChanged:    SeverityUnknown,
-	ChangeTypeUnknownChange:            SeverityUnknown,
+	ChangeTypePathRemoved:                SeverityBreaking,
+	ChangeTypeOperationRemoved:           SeverityBreaking,
+	ChangeTypeParameterAdded:             SeverityNonBreaking,
+	ChangeTypeParameterRequiredAdded:     SeverityBreaking,
+	ChangeTypeParameterRemoved:           SeverityBreaking,
+	ChangeTypeParameterRequiredChanged:   SeverityBreaking,
+	ChangeTypeRequestBodyRemoved:         SeverityBreaking,
+	ChangeTypeResponseRemoved:            SeverityBreaking,
+	ChangeTypeSecurityChanged:            SeverityBreaking,
+	ChangeTypePathAdded:                  SeverityNonBreaking,
+	ChangeTypeOperationAdded:             SeverityNonBreaking,
+	ChangeTypeRequestBodyAdded:           SeverityNonBreaking,
+	ChangeTypeRequestBodyRequiredAdded:   SeverityBreaking,
+	ChangeTypeRequestBodyRequiredRemoved: SeverityNonBreaking,
+	ChangeTypeMediaTypeAdded:             SeverityNonBreaking,
+	ChangeTypeMediaTypeRemoved:           SeverityBreaking,
+	ChangeTypeMediaSchemaAdded:           SeverityUnknown,
+	ChangeTypeMediaSchemaRemoved:         SeverityUnknown,
+	ChangeTypeMediaSchemaChanged:         SeverityUnknown,
+	ChangeTypeResponseAdded:              SeverityNonBreaking,
+	ChangeTypeServerChanged:              SeverityNonBreaking,
+	ChangeTypeParameterSchemaChanged:     SeverityUnknown,
+	ChangeTypeResponseSchemaChanged:      SeverityUnknown,
+	ChangeTypeUnknownChange:              SeverityUnknown,
 }
 
 // IsChangeType checks whether a string or ChangeType has a default severity.
