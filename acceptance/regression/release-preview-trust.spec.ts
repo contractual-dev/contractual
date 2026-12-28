@@ -2,6 +2,13 @@ import { test as base, expect, type Workspace } from '../support/bdd.js';
 import { Feature } from '../mapper/mapper.js';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
+import type { PreviewStep } from '../steps/cli-state.js';
+
+function packagingWorkflow() {
+  return parse(
+    readFileSync(new URL('../../.github/workflows/native-package.yml', import.meta.url), 'utf8')
+  );
+}
 
 function loadPreview(workspace: Workspace) {
   workspace.state.workflowSource = readFileSync(
@@ -41,6 +48,16 @@ Feature(base, 'acceptance/features/release-preview-trust.feature', ({ test, Scen
         expect(checkout?.with?.ref).toBe(ref);
         expect(checkout?.with?.['persist-credentials']).toBe(false);
       });
+      await And(
+        'the reusable packaging job checks out the triggering commit without saving credentials',
+        () => {
+          const steps: PreviewStep[] = packagingWorkflow().jobs.package.steps;
+          const checkouts = steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
+          expect(checkouts).toMatchObject([
+            { with: { ref: '${{ github.sha }}', 'persist-credentials': false } },
+          ]);
+        }
+      );
     }
   );
 
@@ -78,6 +95,18 @@ Feature(base, 'acceptance/features/release-preview-trust.feature', ({ test, Scen
         for (const step of workspace.state.preview!.steps)
           expect(step.with?.[input]).toBeUndefined();
       });
+      await And(
+        'the reusable packaging job reads repository contents without writing or sharing a cache',
+        () => {
+          const workflow = packagingWorkflow();
+          const job = workflow.jobs.package;
+          expect(job.permissions ?? workflow.permissions).toEqual({ contents: 'read' });
+          for (const step of job.steps) {
+            expect(step.uses ?? '').not.toMatch(/^actions\/cache(?:@|\/)/);
+            expect(step.with?.cache).toBeUndefined();
+          }
+        }
+      );
     }
   );
 });
