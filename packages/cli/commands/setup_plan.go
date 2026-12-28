@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing/fstest"
 
+	"github.com/contractual-dev/contractual/internal/adapters/git"
 	"github.com/contractual-dev/contractual/internal/workspace"
 	"go.yaml.in/yaml/v3"
 )
@@ -171,12 +173,75 @@ func registrationEdits(root *os.Root, contracts []registration) ([]workspace.Edi
 // directories. Keep the user's originals on disk even during a dry run.
 type setupFS struct {
 	fs.FS
-	changes fstest.MapFS
+	changes  fstest.MapFS
+	gitFiles map[string]bool
+}
+
+// A tracked file remains available even when a later rule ignores its path.
+// Ask Git for the index and non-ignored untracked files together so nested
+// ignore rules, negations and linked worktrees follow the user's Git setup.
+func setupView(root *os.Root) (setupFS, error) {
+	view := setupFS{FS: root.FS(), changes: fstest.MapFS{}}
+	dir, err := filepath.Abs(root.Name())
+	if err != nil {
+		return view, err
+	}
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return view, err
+		}
+		if filepath.Dir(dir) == dir {
+			return view, nil
+		}
+		dir = filepath.Dir(dir)
+	}
+	cmd := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ".")
+	cmd.Dir = root.Name()
+	cmd.Env = git.LocalEnv(cmd)
+	data, err := cmd.Output()
+	if err != nil {
+		return view, fmt.Errorf("cannot check Git ignore rules: %w", err)
+	}
+	view.gitFiles = map[string]bool{}
+	for file := range bytes.SplitSeq(data, []byte{0}) {
+		view.gitFiles[string(file)] = true
+	}
+	return view, nil
+}
+
+var errIgnoredSource = errors.New("Git ignores this untracked file. Move the generated input or update the ignore rules, then add and commit the source and its references")
+
+// Proposed files do not yet appear in ls-files. Check the same Git rules
+// before creating a configuration or changeset that a clone would lack.
+func checkSetupOutputs(dir string, edits []workspace.Edit) error {
+	var paths bytes.Buffer
+	for _, edit := range edits {
+		paths.WriteString(edit.Path)
+		paths.WriteByte(0)
+	}
+	cmd := exec.Command("git", "check-ignore", "-z", "--stdin")
+	cmd.Dir, cmd.Stdin = dir, &paths
+	cmd.Env = git.LocalEnv(cmd)
+	ignored, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil // No matching ignore rule.
+	}
+	if err != nil {
+		return fmt.Errorf("cannot check Git ignore rules for setup outputs: %w", err)
+	}
+	first, _, _ := bytes.Cut(ignored, []byte{0})
+	return fmt.Errorf("Git ignores %s. Update the ignore rules to commit the registration files", first)
 }
 
 func (s setupFS) Open(file string) (fs.File, error) {
 	if _, ok := s.changes[file]; ok {
 		return s.changes.Open(file)
+	}
+	if s.gitFiles != nil && !s.gitFiles[file] {
+		return nil, fmt.Errorf("%s: %w", file, errIgnoredSource)
 	}
 	return s.FS.Open(file)
 }
@@ -213,7 +278,15 @@ func validateRegistration(root *os.Root, edits []workspace.Edit) error {
 	if err := checkSetupDirectories(root); err != nil {
 		return err
 	}
-	view := setupFS{root.FS(), fstest.MapFS{}}
+	view, err := setupView(root)
+	if err != nil {
+		return err
+	}
+	if view.gitFiles != nil {
+		if err := checkSetupOutputs(root.Name(), edits); err != nil {
+			return err
+		}
+	}
 	for _, e := range edits {
 		if e.Before == nil {
 			if _, err := root.Lstat(e.Path); err == nil {
@@ -230,6 +303,18 @@ func validateRegistration(root *os.Root, edits []workspace.Edit) error {
 	}
 	seen := map[string]bool{}
 	for _, c := range project.Contracts {
+		// Inspect already follows in-place sources. With --name alone,
+		// the entrypoint and its references live under the contract.
+		dir := path.Join(".contractual/contracts", c.Name)
+		if c.Source == "" && view.gitFiles != nil && view.changes[dir+"/version.json"] != nil {
+			files, err := fs.Sub(view, dir)
+			if err != nil {
+				return err
+			}
+			if _, err := workspace.ReadSource(files, c.Entrypoint); err != nil {
+				return fmt.Errorf("%s: %w", dir, err)
+			}
+		}
 		if c.PackageName != "" && seen[c.PackageName] {
 			return fmt.Errorf("package %q is already registered", c.PackageName)
 		}
