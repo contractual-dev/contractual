@@ -34,6 +34,11 @@ var helpText = map[string]string{
 `,
 	"changeset plan": `Usage: contractual changeset plan [--format text|json]
 
+Preview pending changesets and prerelease promotions. Only planned contracts
+are checked. Other registered contracts may be unchanged. Inspect each with
+contractual contract diff <name>. The PR check verifies changeset coverage
+for every contract changed in the PR.
+
   -h, --help  display help for command
 `,
 	"changeset add": `Usage: contractual changeset add --contract <name> --bump <level> --message <summary>
@@ -76,7 +81,7 @@ var helpText = map[string]string{
 
   -h, --help  display help for command
 `,
-	"contract lint": `Usage: contractual contract lint <name> [--format text|json] [--fail-on-warn]
+	"contract lint": `Usage: contractual contract lint [name] [--format text|json] [--fail-on-warn]
 
   -h, --help  display help for command
 `,
@@ -89,22 +94,25 @@ Options:
   -V, --version       output the version number
   -h, --help          display help for command
 
-Commands:
-  init [options]      Initialize Contractual in this repository
-  project             Initialize or inspect the current project
-  contract            Manage contracts
-  lint [options]      Lint all configured contracts
-  diff [options]      Show all changes between current specs and last versioned
-                      snapshots
-  breaking [options]  Detect breaking changes against last snapshot
-  changeset           Create changeset from detected changes
-  version [options]   Consume changesets and bump versions
-  pre                 Manage pre-release versions
-  package             Prepare a local package or export its files
-  release             Inspect approvals and deliver approved packages
-  registry            Inspect or compare verified npm contracts
-  status              Show current versions and pending changesets
-  help [command]      display help for command
+Workspace commands:
+  init                      Register existing contracts (also project init)
+  project status            Inspect contracts and service references
+  contract list             List registered contracts
+  contract lint [name]      Validate one contract or all contracts
+  contract diff <name>      Compare a contract with its latest approval
+  contract breaking <name>  Fail if the comparison detects breaking changes
+  changeset add             Record a requested bump and explanation
+  changeset plan            Preview versions for planned contracts
+  changeset apply           Write the version proposal
+  pre                       Manage prerelease versions
+  package                   Prepare a local package or export its files
+  release                   Inspect approvals and deliver approved packages
+  registry                  Inspect or compare verified npm contracts
+  help [command]            Display help for a command
+
+Run contractual <group> --help for options and additional actions.
+Legacy snapshot projects can use status, lint, diff, breaking and bare changeset.
+The version command remains available for existing automation.
 `,
 	"init": "Usage: contractual init" + setupHelp,
 	"project": `Usage: contractual project [options] [command]
@@ -141,7 +149,7 @@ Commands:
   context [options] <name>   Inspect one contract at a Git commit
   diff [options] <name>      Compare a working contract with Git history
   remove <name>             Remove a contract from the workspace
-  lint [options] <name>     Validate the contract and local references
+  lint [options] [name]     Validate one contract or all contracts
   sync <name> | --all       Repair managed version fields
   list [options] [name]     List contracts (optionally filter by name)
   help [command]            display help for command
@@ -191,7 +199,7 @@ Options:
 `,
 	"lint": `Usage: contractual lint [options]
 
-Lint all configured contracts
+Legacy snapshot projects only. In a workspace use contractual contract lint [name].
 
 Options:
   -c, --contract <name>  Lint specific contract
@@ -201,7 +209,7 @@ Options:
 `,
 	"diff": `Usage: contractual diff [options]
 
-Show all changes between current specs and last versioned snapshots
+Legacy snapshot projects only. In a workspace use contractual contract diff <name>.
 
 Options:
   -c, --contract <name>  Diff specific contract
@@ -213,7 +221,7 @@ Options:
 `,
 	"breaking": `Usage: contractual breaking [options]
 
-Detect breaking changes against last snapshot
+Legacy snapshot projects only. In a workspace use contractual contract breaking <name>.
 
 Options:
   -c, --contract <name>  Check specific contract
@@ -222,13 +230,13 @@ Options:
                          "breaking")
   -h, --help             display help for command
 `,
-	"changeset": `Usage: contractual changeset [options]
+	"changeset": `Usage: contractual changeset <action> [options]
 
-Create changeset from detected changes
+Manage version proposals. Only legacy snapshot projects use bare changeset.
 
 Commands:
   add    Record one requested version bump
-  plan   Preview changes and validate coverage
+  plan   Preview versions for planned contracts
   apply  Write the proposed versions, changelogs and release record
 
 Options:
@@ -236,7 +244,9 @@ Options:
 `,
 	"version": `Usage: contractual version [options]
 
-Consume changesets and bump versions
+In a workspace use contractual changeset plan to preview changes or
+contractual changeset apply to write a version proposal. Legacy projects
+consume changesets and bump versions against their snapshots.
 
 Options:
   -y, --yes          Skip confirmation prompt
@@ -332,7 +342,7 @@ Options:
 `,
 	"status": `Usage: contractual status [options]
 
-Show current versions and pending changesets
+Legacy snapshot projects only. In a workspace use contractual project status.
 
 Options:
   -h, --help  display help for command

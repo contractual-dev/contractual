@@ -35,9 +35,10 @@ type WorkspaceMember struct {
 }
 
 type WorkspacePlan struct {
-	Contracts []WorkspaceMember
-	Pending   int
-	Edits     []workspace.Edit
+	Contracts          []WorkspaceMember
+	UncheckedContracts []string
+	Pending            int
+	Edits              []workspace.Edit
 }
 
 type attribution struct {
@@ -239,6 +240,15 @@ func PlanWorkspace(root *os.Root, channel string, exiting bool, rawSources strin
 			}
 		}
 	}
+	// Exiting a prerelease can add implicit targets. All other contracts
+	// remain outside this plan, whether or not their sources have changed.
+	plan.UncheckedContracts = []string{}
+	for _, contract := range w.contracts {
+		if requested[contract.Name] == "" {
+			plan.UncheckedContracts = append(plan.UncheckedContracts, contract.Name)
+		}
+	}
+	slices.Sort(plan.UncheckedContracts)
 	if len(requested) == 0 {
 		return plan, nil
 	}

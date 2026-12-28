@@ -294,6 +294,24 @@ func (c *localCommand) versioning(name string) error {
 		return err
 	}
 	c.fields["contracts"] = plan.Contracts
+	if c.Command == "changeset plan" {
+		c.fields["coverage"] = map[string]any{
+			"scope":              "planned-contracts",
+			"uncheckedContracts": plan.UncheckedContracts,
+		}
+		if c.String("format") != "json" {
+			if len(plan.Contracts) == 0 {
+				c.Output.Println("No contracts are planned.")
+			} else {
+				c.Output.Println("This plan checks only the contracts in the proposal.")
+			}
+			if len(plan.UncheckedContracts) > 0 {
+				c.Output.Println("This plan did not check", strings.Join(plan.UncheckedContracts, ", ")+". These contracts may be unchanged.")
+				c.Output.Println("Inspect each with contractual contract diff <name>.")
+			}
+			c.Output.Println("The PR check verifies changeset coverage for every contract changed in the PR.")
+		}
+	}
 	for _, member := range plan.Contracts {
 		if !member.Covered {
 			reason := "contract changes"

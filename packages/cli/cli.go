@@ -4,6 +4,8 @@
 package cli
 
 import (
+	"encoding/json"
+
 	"github.com/contractual-dev/contractual/packages/cli/action"
 	"github.com/contractual-dev/contractual/packages/cli/arguments"
 	"github.com/contractual-dev/contractual/packages/cli/commands"
@@ -42,7 +44,33 @@ func Run(args []string, runtime commands.Runtime, version string) int {
 	return dispatch(invocation, runtime)
 }
 
+// These top-level commands read the legacy snapshot configuration. Redirect
+// instead of silently translating their flags, output and comparison baseline.
+var workspaceAlternatives = map[string]string{
+	"status":    "project status",
+	"lint":      "contract lint [name]",
+	"diff":      "contract diff <name>",
+	"breaking":  "contract breaking <name>",
+	"changeset": "changeset add --contract <name> --bump <level> --message <summary>",
+}
+
 func dispatch(invocation arguments.Invocation, runtime commands.Runtime) int {
+	if replacement, ok := workspaceAlternatives[invocation.Command]; ok && isWorkspace(runtime) {
+		msg := "This workspace uses grouped commands. Run contractual " + replacement + "."
+		if invocation.Command == "lint" && invocation.String("format") == "json" {
+			// Preserve the legacy lint error envelope.
+			if err := json.NewEncoder(runtime.Output.Out).Encode(map[string]string{"error": msg}); err != nil {
+				runtime.Output.Errorln(err)
+			}
+		} else {
+			runtime.Output.Errorln(msg)
+		}
+		if invocation.Command == "diff" {
+			return 2
+		}
+		return 1
+	}
+
 	switch invocation.Command {
 	case "contract lint", "contract sync", "contract remove", "package init", "changeset add", "changeset plan", "changeset apply":
 		return workspaceCommand(invocation, runtime)
