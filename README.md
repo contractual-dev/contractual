@@ -112,12 +112,13 @@ Commit the source, `contractual.yaml` and `.contractual/` together. The first Ve
 For an immediate comparison with your registration commit, change `required: [id, items]` to `required: [id]` in the original file. Keep the `items` property. Run
 
 ```sh
+base=$(git rev-parse HEAD)
 contractual contract lint orders-api
-contractual contract diff orders-api --since HEAD
-contractual contract breaking orders-api --since HEAD
+contractual contract diff orders-api --since "$base"
+contractual contract breaking orders-api --since "$base"
 ```
 
-The compatibility check exits with code `1`. After the first approval, omit `--since HEAD` to compare against that approval. Record an intentional change and explain how callers can adapt.
+The compatibility check exits with code `1`. After the first approval, omit `--since "$base"` to compare against that approval. Record an intentional change and explain how callers can adapt.
 
 ```sh
 contractual changeset add --contract orders-api --bump major --message "Orders may omit items. Check for the field before reading its length."

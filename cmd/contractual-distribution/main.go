@@ -231,14 +231,14 @@ func formula(row release, beta bool) string {
     assert_match "orders: initial", (testpath/".contractual/changesets/initial-orders.md").read
     refute (testpath/".contractual/snapshots").exist?
     system bin/"contractual", "contract", "lint", "orders"
-    system "git", "init", "-q"
+    system "git", "init", "-q", "-b", "main"
     system "git", "add", "."
     system "git", "-c", "user.name=Example", "-c", "user.email=test@example.invalid", "commit", "-qm", "Register Orders"
     File.write(testpath/"order.schema.json", <<~JSON)
       {"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}
     JSON
-    assert_match "major", shell_output("#{bin}/contractual contract diff orders --since HEAD")
-    shell_output("#{bin}/contractual contract breaking orders --since HEAD", 1)
+    assert_match "major", shell_output("#{bin}/contractual contract diff orders --since main")
+    shell_output("#{bin}/contractual contract breaking orders --since main", 1)
   end
 end
 `)
