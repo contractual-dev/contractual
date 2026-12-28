@@ -24,35 +24,44 @@ $ contractual contract diff orders-api
 Compatible false Suggested bump major
 ```
 
-[Try the Checkout client](https://contractual.dev/#verification) · [Run the full Orders example](https://contractual.dev/getting-started/)
+[Try the Checkout client](https://contractual.dev/#verification) · [Run the Orders example locally](#getting-started)
 
 ## Getting started
 
-The native CLI is a standalone executable. Check the [installation page](https://contractual.dev/getting-started/installation/) for the promoted release and platform availability. Once a native release is promoted, install it using Homebrew on macOS:
+### Build the preview CLI
+
+The following walkthrough uses the in-place setup on `next`. The published CLI may predate those commands. Use a POSIX shell, Git with a commit identity and Go 1.26.12. Keep the same shell throughout. The build goes outside the source checkout.
 
 ```sh
-brew install contractual-dev/tap/contractual
+set -e
+demo=$(mktemp -d)
+cd "$demo"
+git clone --single-branch --branch next https://github.com/contractual-dev/contractual.git source
+cd source
+candidate=$(git rev-parse HEAD)
+echo "Testing Contractual at $candidate"
+go mod verify
+go build -trimpath -buildvcs=true -o "$demo/contractual" ./cmd/contractual
+go version -m "$demo/contractual" | grep -F "vcs.revision=$candidate"
+go version -m "$demo/contractual" | grep -F 'vcs.modified=false'
+export PATH="$demo:$PATH"
+contractual project init --help | grep -F -- '--path'
+contractual project init --help | grep -F -- '--dry-run'
+cd "$demo"
 ```
 
-On Linux, use the shell installer:
+Stop if either flag is missing. Check `command -v contractual` before continuing. For a repeatable build, check out the full printed commit in `source` before building. [Released binaries and verification](version/README.md) are available separately.
+
+### Create an Orders repository
+
+The bare remote below stays on your machine. Its absolute path works from the fresh clone used later. These commands create local Git history only.
 
 ```sh
-curl -fsSL https://contractual.dev/install.sh | sh
-```
-
-[Direct downloads and verification](version/README.md) cover macOS, Linux and Windows, including version pinning and upgrading. The same CLI commands work on every platform. No language runtime or package manager is required to run the binary.
-
-```sh
-contractual --version
-contractual --help
-```
-
-<details>
-<summary>Starting from scratch? Create the Orders example in a new directory.</summary>
-
-Save this as `orders.openapi.yaml` in an empty directory.
-
-```yaml
+git init --bare -b main "$demo/origin.git"
+git init -b main orders
+cd orders
+git remote add origin "$demo/origin.git"
+cat > orders.openapi.yaml <<'YAML'
 openapi: 3.1.0
 info:
   title: Orders
@@ -79,53 +88,86 @@ paths:
                   items: {type: array, items: {type: string}}
         '400':
           description: Invalid order
+YAML
+git add orders.openapi.yaml
+git commit -m "docs: describe Orders"
 ```
 
-</details>
+### Register and approve 1.0.0
 
-### Register your first contract
-
-These steps target the **next beta**. Use the [preview installation instructions](https://contractual.dev/getting-started/installation/). Check that `contractual project init --help` includes `--path` and `--dry-run`.
-
-From your Git repository root, run
-
-```sh
-contractual project init
-```
-
-Choose one or more existing OpenAPI or JSON Schema files. Confirm the contract names, starting versions and optional npm packages. Review the file changes before confirming. For the Orders example, choose `orders.openapi.yaml`, accept `orders-api` and `1.0.0`, and decline npm.
-
-Contractual records each source path in `contractual.yaml`, saves its version under `.contractual/contracts/` and writes an initial changeset. Your application and Contractual keep using the same document. Run `contractual contract add` to register a second contract. The short command `contractual init` uses the same workspace setup.
-
-For automation, preview discovery and supply the selected file explicitly. Run this **instead of** the interactive setup.
+Discovery previews the available sources. Registration keeps the document in place and records its path, starting version and initial changeset. Omit the flags on `contractual project init` for interactive setup instead.
 
 ```sh
 contractual project init --dry-run --format json
 contractual project init --path orders.openapi.yaml --name orders-api --initial-version 1.0.0 --yes
 contractual contract list
+git add contractual.yaml .contractual orders.openapi.yaml
+git commit -m "chore: register Orders"
+git push -u origin main
+contractual changeset plan
+contractual changeset apply --yes
+git add .contractual contractual.yaml orders.openapi.yaml
+git commit -m "chore: approve Orders 1.0.0"
+git push origin main
+approved=$(git rev-parse HEAD)
+contractual release list
 ```
 
-### Review your first change
+In a team, review the proposal before it lands on the authorized branch. This local exercise puts it on `main` directly. The first approval establishes **1.0.0**. It does not increment the starting version.
 
-Commit the source, `contractual.yaml` and `.contractual/` together. The first Version Contracts PR proposes the selected version without incrementing it. Its approval establishes the baseline. [Try the whole workflow locally](https://contractual.dev/getting-started/) with a local Git remote.
+### Reproduce the approval in a clean clone
 
-For an immediate comparison with your registration commit, change `required: [id, items]` to `required: [id]` in the original file. Keep the `items` property. Run
-
-```sh
-base=$(git rev-parse HEAD)
-contractual contract lint orders-api
-contractual contract diff orders-api --since "$base"
-contractual contract breaking orders-api --since "$base"
-```
-
-The compatibility check exits with code `1`. After the first approval, omit `--since "$base"` to compare against that approval. Record an intentional change and explain how callers can adapt.
+Track the entrypoint and every local reference. If a generated schema is ignored, copy the public contract into a tracked directory and update its references, or add a narrow exception in `.gitignore` and stage the required files. Check `git check-ignore -v -- path/to/file` to find the rule. Never commit secrets. Verify the checkout without running a generator.
 
 ```sh
-contractual changeset add --contract orders-api --bump major --message "Orders may omit items. Check for the field before reading its length."
+cd "$demo"
+git clone "$demo/origin.git" checkout
+cd checkout
+contractual project status
+contractual contract context orders-api --commit "$approved" --file orders.openapi.yaml --format json
 contractual changeset plan
 ```
 
-With `1.0.0` approved, the plan proposes `2.0.0`. [Manage multiple contracts](https://contractual.dev/recipes/multiple-contracts/).
+Give a coding agent the full approval SHA, contract name and payload digest from the JSON report. It can repeat the context command with `--digest <sha256>` to reject a different payload. The commit pins the original schema even after the working file changes.
+
+### Make and verify a breaking change
+
+Make `items` optional in the response. Leave the property definition in place. The OpenAPI document still lints. The compatibility gate must exit 1 because a client may depend on that field.
+
+```sh
+sed 's/required: \[id, items\]/required: [id]/' orders.openapi.yaml > orders.edit
+mv orders.edit orders.openapi.yaml
+contractual contract lint orders-api
+contractual contract diff orders-api
+code=0
+contractual contract breaking orders-api || code=$?
+test "$code" -eq 1
+contractual changeset add --contract orders-api --bump major --message "Orders may omit items. Check for the field before reading its length."
+git add orders.openapi.yaml .contractual/changesets
+git commit -m "feat: allow Orders without items"
+git push origin main
+contractual changeset plan
+```
+
+Expect `orders-api 1.0.0 -> 2.0.0`. The plan covers recorded changesets. If two contracts change and only one has a changeset, the plan can succeed with one entry. Run `contractual contract list` and `contractual contract diff <name>` for each contract to inspect the changes locally. Use the strict PR check to verify that every changed contract has the required intent. A recorded major bump still leaves the compatibility gate red until approval.
+
+```sh
+contractual changeset apply --yes
+git add .contractual contractual.yaml orders.openapi.yaml
+git commit -m "chore: approve Orders 2.0.0"
+git push origin main
+contractual release list
+contractual project status
+contractual contract diff orders-api
+contractual contract breaking orders-api
+git status --short
+```
+
+The workspace now reports **2.0.0**, the comparison against the latest approval is clean, and the gate exits 0. OpenAPI `info.version` describes the source document and remains `1.0.0` in this example. Contractual keeps the approved contract version in `.contractual/contracts/orders-api/version.json`. Retrieve the original version again after the second approval.
+
+```sh
+contractual contract context orders-api --commit "$approved" --file orders.openapi.yaml --format json
+```
 
 ## GitHub Actions
 
@@ -163,7 +205,7 @@ contractual contract diff orders-api --format json
 contractual contract breaking orders-api
 ```
 
-The check needs no language model. It tells you that Orders may omit `items`. To verify that Checkout fails, run its parser against `{"id":"o-123"}`.
+Run these checks on the proposed edit before approval. To verify the effect on Checkout, run its parser against `{"id":"o-123"}`. After approval, compare with the first version using `contractual contract diff orders-api --since "$approved"`.
 
 [Review a change made by a coding agent](https://contractual.dev/concepts/coding-agents/)
 
