@@ -57,8 +57,8 @@ Feature(base, 'acceptance/features/workspace-version-status.feature', ({ test, S
       await When('I run "contractual status"', () => workspace.run('contractual status'));
       await Then('the command succeeds', () => expectSuccess(workspace));
       await And('I see order-schema at 1.2.3 and user-schema at 2.0.0', () => {
-        for (const text of ['order-schema', '1.2.3', 'user-schema', '2.0.0'])
-          expect(workspace.result.stdout).toContain(text);
+        expect(workspace.result.stdout).toMatch(/^\s*order-schema\b.*\r?\n\s*v1\.2\.3(?:\s|$)/m);
+        expect(workspace.result.stdout).toMatch(/^\s*user-schema\b.*\r?\n\s*v2\.0\.0(?:\s|$)/m);
       });
     }
   );

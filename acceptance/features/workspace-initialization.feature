@@ -20,7 +20,8 @@ Feature: Adopt an existing repository without duplicating its schemas
     Scenario Outline: Register only Payments using <command>
       Given an application with two existing schemas and no workspace
       When I register Payments at 2.4.0 using "<command>"
-      Then the workspace records the original Payments path and the exact initial version
+      Then the terminal confirms registration of payments-api at 2.4.0
+      And the workspace records the original Payments path and the exact initial version
       And the initial changeset names Payments without a version bump
       But there is no snapshot, duplicate source or registration for Order
       And the original application files have identical bytes

@@ -15,7 +15,7 @@ pnpm test:e2e
 
 | Command | What it verifies |
 | --- | --- |
-| `pnpm test:e2e --project=regression` | 358 executable cases trace back to 362 inherited IDs. Some workspace scenarios combine several IDs. R02-03 runs again, and R11O-02 and R11O-03 assert the corrected response behavior. |
+| `pnpm test:e2e --project=regression` | 360 executable cases trace back to 362 inherited IDs. Some workspace scenarios combine several IDs. R02-03 runs again, and R11O-02 and R11O-03 assert the corrected response behavior. |
 | `pnpm test:e2e --project=compatibility` | Four [OpenAPI acceptance cases](../acceptance/features/openapi-compatibility.feature) verify the exit status, finding, severity, counts and bump for request and response type edits. |
 
 The [scenario guide](../acceptance/README.md) explains the tags. Report these two projects separately. For a historical comparison, the baseline is commit `341235a`. A matching pass count cannot establish identical behavior.

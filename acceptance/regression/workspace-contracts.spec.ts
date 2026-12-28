@@ -27,10 +27,14 @@ Feature(base, 'acceptance/features/workspace-contracts.feature', ({ test, Scenar
       await And(`a ${row.type} document at "${row.path}"`, () => writeFile(w.dir, row.path, row.type === 'openapi' ? api : schema));
       const before = files(w);
       const r = await When('I add the document as users at 0.5.0', () => add(w, row.path));
-      await Then('the catalog lists both contracts and their versions', () => {
+      await Then('the terminal confirms registration of users at 0.5.0', () => {
         expect(r.exitCode, r.stderr).toBe(0);
-        const list = JSON.parse(w.run('contract list --json').stdout);
-        expect(list).toEqual([
+        expect(r.stdout).toContain('Registered users 0.5.0');
+      });
+      await And('the catalog lists both contracts and their versions', () => {
+        const list = w.run('contract list --json');
+        expect(list.exitCode, list.stderr).toBe(0);
+        expect(JSON.parse(list.stdout)).toEqual([
           expect.objectContaining({ name: 'orders', type: 'json-schema', version: '1.0.0' }),
           expect.objectContaining({ name: 'users', type: row.type, version: '0.5.0' }),
         ]);
@@ -52,12 +56,36 @@ Feature(base, 'acceptance/features/workspace-contracts.feature', ({ test, Scenar
       const before = files(w);
       const command = 'contractual contract add ' + row.options;
       const r = await When(`I run "${command}"`, () => w.run(command));
-      await Then('the command fails without modifying the workspace', () => {
-        expect(r.exitCode).not.toBe(0);
-        expect(files(w)).toEqual(before);
+      await Then(`the command exits with 1 and reports ${row.diagnostic}`, () => {
+        expect(r.exitCode, r.stderr).toBe(1);
+        expect(r.stderr).toContain(row.diagnostic);
       });
+      await And('the workspace is unchanged', () => expect(files(w)).toEqual(before));
     });
   }
+  test(
+    ...Scenario('Register the first contract without a separate initialization step'),
+    async ({ Given, When, Then, workspace: w }) => {
+      const path = 'user.schema.json';
+      await Given('an empty checkout', () => expect(readdirSync(w.dir)).toEqual([]));
+      const missing = await When('I try to add users before user.schema.json exists', () => add(w, path));
+      await Then('the command reports the missing source and leaves the checkout empty', () => {
+        expect(missing.exitCode, missing.stderr).toBe(1);
+        expect(missing.stderr).toContain('cannot read user.schema.json');
+        expect(readdirSync(w.dir)).toEqual([]);
+      });
+      const registered = await When('I create user.schema.json and retry the same command', () => {
+        writeFile(w.dir, path, schema);
+        return add(w, path);
+      });
+      await Then('the catalog lists users at 0.5.0', () => {
+        expect(registered.exitCode, registered.stderr).toBe(0);
+        const list = w.run('contract list');
+        expect(list.exitCode, list.stderr).toBe(0);
+        expect(list.stdout.trim()).toBe('users 0.5.0 Git-only');
+      });
+    }
+  );
   test(
     ...Scenario('Look up one contract by its exact name in the terminal'),
     async ({ Given, And, When, Then, workspace: w }) => {
@@ -89,16 +117,19 @@ Feature(base, 'acceptance/features/workspace-contracts.feature', ({ test, Scenar
       expect(add(w, path).exitCode).toBe(0);
     });
     const r = await When('I run "contractual contract list orders --json"', () => w.run('contract list orders --json'));
-    await Then('only the Orders JSON Schema is listed at 1.0.0', () => expect(JSON.parse(r.stdout)).toEqual([
-      expect.objectContaining({ name: 'orders', type: 'json-schema', version: '1.0.0' }),
-    ]));
+    await Then('only the Orders JSON Schema is listed at 1.0.0', () => {
+      expect(r.exitCode, r.stderr).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual([
+        expect.objectContaining({ name: 'orders', type: 'json-schema', version: '1.0.0' }),
+      ]);
+    });
   });
   test(...Scenario('A legacy list is not a workspace'), async ({ Given, When, Then, workspace: w }) => {
     await Given('contractual.yaml declares "contracts: []"', () => writeFile(w.dir, 'contractual.yaml', 'contracts: []\n'));
     const r = await When('I run "contractual contract list"', () => w.run('contract list'));
     await Then('the command reports a configuration error', () => {
-      expect(r.exitCode).not.toBe(0);
-      expect(r.stderr + r.stdout).toMatch(/contract|legacy|invalid/i);
+      expect(r.exitCode, r.stderr).toBe(1);
+      expect(r.stderr).toContain('legacy contracts list');
     });
   });
 });
