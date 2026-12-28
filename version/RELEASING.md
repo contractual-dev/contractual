@@ -20,6 +20,16 @@ The signed root tag publishes the Go source version independently of the binary 
 - Organization policy currently disables workflow-created pull requests. The authorized repository setting update returned HTTP 409 because the organization disables it, and reading the controlling organization policy returned HTTP 403 (organization administrator access or `admin:org` is required). Version preparation can still push its approved version branch. If GitHub denies bot PR creation, a maintainer opens the version PR from the branch and compare link in the run summary, targeting `next` with the reported Conventional Commit title. Approve the PR's workflow runs if GitHub requests it. The version PR must receive its own review and pass the required CI checks before merge.
 - A repository maintainer must separately authorize release version preparation, signing/pushing a tag, and binary publication. Merging the reviewed version PR starts the signing workflow and waits for approval. Tag creation never starts publication automatically. Repository settings and the allowlist are maintained directly in GitHub after review.
 
+## Packaging source
+
+The [CodeQL checks on PR #15](https://github.com/contractual-dev/contractual/pull/15/checks) traced the reusable workflow's `commit` input to the checkout used by govulncheck and GoReleaser. CI supplied the event SHA, preview supplied the commit verified by the version plan, and publication supplied the approved signed tag's commit. Neither manual workflow offered an arbitrary packaging commit.
+
+Packaging now checks out the [caller's event SHA](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context) directly. It requires the checked-out commit to match both that SHA and the caller's expected commit before running build tools. The job has read-only contents access, stores no checkout credentials and uses no shared cache.
+
+- CI uses the [pull request merge commit](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) for `pull_request` and the pushed commit for `next`. CI has no `pull_request_target` trigger.
+- Preview checks the dispatch commit on `next`. [Reruns keep the original SHA and ref](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). If the preview branch check runs again after `next` advances, it fails.
+- Release packaging also requires the signed tag ref, verified annotated tag object, target commit and manifest version to match. Candidate approval, attestation and publication remain separate.
+
 ## Release sequence
 
 1. Run **Native Release Preview** from `next`, selecting `auto`, `beta` or `stable`. The read-only workflow calculates the next version from Conventional Commits, verifies that it exceeds the manifest and latest root tag, then generates the six snapshot archives, corresponding SBOMs and checksums locally. If no new release is due, it reports that result and skips packaging. The summary identifies the calculated version, release channel and exact previewed `next` commit. GoReleaser explicitly selects root tags to avoid accidentally selecting scoped npm package tags.

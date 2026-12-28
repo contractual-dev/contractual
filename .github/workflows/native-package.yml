@@ -45,13 +45,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Select the source and native version
         id: source
         run: |
           commit=$(git rev-parse HEAD)
+          test "$GITHUB_SHA" = "$commit"
           test "$commit" = "$APPROVED_COMMIT"
           test -z "$(git status --porcelain)"
           version=$(cat version/VERSION)
@@ -66,7 +67,6 @@ jobs:
           else
             tag="v$version"
             test "$GITHUB_REF" = "refs/tags/$tag"
-            test "$GITHUB_SHA" = "$commit"
             test "$version" = "$(cat version/VERSION)"
             test -n "$VERIFIED_TAG_OBJECT"
             test "$(git cat-file -t "refs/tags/$tag")" = tag
