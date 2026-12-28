@@ -58,6 +58,29 @@ Feature(base, 'acceptance/features/workspace-contracts.feature', ({ test, Scenar
       });
     });
   }
+  test(
+    ...Scenario('Look up one contract by its exact name in the terminal'),
+    async ({ Given, And, When, Then, workspace: w }) => {
+      await Given(existing, () => setup(w));
+      await And('the workspace also tracks orders-archive and users', () => {
+        writeFile(w.dir, 'schemas/archive.schema.json', schema);
+        writeFile(w.dir, 'services/users/api.yaml', api);
+        const archive = w.run(
+          'contract add --name orders-archive --path schemas/archive.schema.json --initial-version 0.5.0 --yes'
+        );
+        expect(archive.exitCode, archive.stderr).toBe(0);
+        const users = add(w, 'services/users/api.yaml');
+        expect(users.exitCode, users.stderr).toBe(0);
+      });
+      const result = await When('I run "contractual contract list orders"', () =>
+        w.run('contract list orders')
+      );
+      await Then('the terminal lists only orders at 1.0.0 as Git-only', () => {
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe('orders 1.0.0 Git-only');
+      });
+    }
+  );
   test(...Scenario('List and filter contracts in a script'), async ({ Given, And, When, Then, workspace: w }) => {
     await Given(existing, () => setup(w));
     await And('a second registration for users', () => {

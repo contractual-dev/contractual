@@ -13,7 +13,7 @@ For example, the old Petstore cases R11O-02 and R11O-03 classified response type
 
 The [version command](features/review-version-history.feature) saves a local snapshot. The [changeset approval workflow](features/review-changesets.feature) has a separate rule. Applying a proposal leaves the last approved version in force until the proposal lands on the authorized branch.
 
-A syntax check confirms that Gherkin parses. Binding generation checks that steps have definitions. Only a run against the implementation can demonstrate a passing example. Record failures and missing prerequisites separately. The current JSON Schema linter also runs the previously skipped R02-03 case.
+A syntax check confirms that Gherkin parses. Playwright discovery checks scenario names, tags and skips against the features. During execution the [mapper](mapper/README.md) checks each step's keyword, text and position. Only a run against the implementation can demonstrate a passing example. Record failures and missing prerequisites separately. The current JSON Schema linter also runs the previously skipped R02-03 case.
 
 ## Running the checks
 
@@ -24,7 +24,7 @@ for the [domain decision tests](../internal/ACCEPTANCE.md).
 
 | Evidence | Cases | What it establishes |
 | --- | ---: | --- |
-| Regression | 362 | Inherited CLI and bridge behavior |
+| Regression | 358 | CLI and bridge behavior traced to 362 inherited case IDs |
 | Compatibility | 4 | Request and response type direction |
 | Project status | 15 | Offline workspace discovery and setup |
 | Review | 63 | Local changes, proposals, history and CLI reports |
