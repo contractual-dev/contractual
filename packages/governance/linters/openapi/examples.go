@@ -662,7 +662,7 @@ func registerExampleAssertions(compiler *validator.Compiler, draft, context stri
 func exampleEnumMessage(values []any) string {
 	rendered := make([]string, len(values))
 	for i, value := range values {
-		rendered[i] = "\"" + jsString(value) + "\""
+		rendered[i] = strconv.Quote(jsString(value))
 	}
 	return "must be equal to one of the allowed values " + strings.Join(rendered, ", ")
 }

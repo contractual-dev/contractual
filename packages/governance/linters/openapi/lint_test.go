@@ -178,3 +178,20 @@ func testFileSpecimens(t *testing.T, fixture string) {
 		})
 	}
 }
+
+func TestQuotedEnumDiagnostics(t *testing.T) {
+	got := exampleEnumMessage([]any{"a\"b\nline", "plain"})
+	if want := `must be equal to one of the allowed values "a\"b\nline", "plain"`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	doc, err := bundle.Parse([]byte(`{"enum":["it's\nblue","it's\nblue"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := engine{rules: settings{"no-duplicated-enum-values": {Severity: "error"}}}
+	e.schema(&visit{value: doc})
+	if len(e.problems) != 1 || e.problems[0].Message != `Duplicated enum value found: "it's\nblue".` {
+		t.Fatalf("unexpected enum diagnostics: %+v", e.problems)
+	}
+}

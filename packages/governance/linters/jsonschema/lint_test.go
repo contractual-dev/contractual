@@ -361,3 +361,26 @@ func TestMetaAllErrors(t *testing.T) {
 `)
 	}
 }
+
+func TestQuotedSchemaDiagnostics(t *testing.T) {
+	schema := parseSchema(t, `{"type":"un'known\nkind","minLength":1,"properties":{},"required":["item's\tname"]}`)
+	enabled := map[string]struct{}{"type-incompatible-keywords": {}, "required-undefined-property": {}}
+	assertIssues(t, RunLintRules(schema, enabled, nil), `
+/ | type-incompatible-keywords | warning | 'minLength' applies to type 'string' but schema declares type "un'known\nkind"
+/ | type-incompatible-keywords | warning | 'properties' applies to type 'object' but schema declares type "un'known\nkind"
+/ | type-incompatible-keywords | warning | 'required' applies to type 'object' but schema declares type "un'known\nkind"
+/ | required-undefined-property | warning | Required property "item's\tname" is not defined in 'properties'`)
+}
+
+func TestRangeDiagnosticsRequireNumbers(t *testing.T) {
+	const rule = "invalid-numeric-range"
+	enabled := map[string]struct{}{rule: {}}
+	for _, maximum := range []string{`"1'\n2"`, `"1"`, `null`, `["1"]`} {
+		schema := parseSchema(t, `{"minimum":2,"maximum":`+maximum+`,"exclusiveMinimum":2,"exclusiveMaximum":`+maximum+`}`)
+		assertIssues(t, RunLintRules(schema, enabled, nil), "")
+	}
+	schema := parseSchema(t, `{"minimum":0,"maximum":-0.5,"exclusiveMinimum":1,"exclusiveMaximum":1e-7}`)
+	assertIssues(t, RunLintRules(schema, enabled, nil), `
+/ | invalid-numeric-range | error | 'maximum' (-0.5) is less than 'minimum' (0)
+/ | invalid-numeric-range | error | 'exclusiveMaximum' (1e-7) is not greater than 'exclusiveMinimum' (1)`)
+}

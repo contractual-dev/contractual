@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/contractual-dev/contractual/packages/cli/presentation"
@@ -425,4 +426,18 @@ func TestApplyActionVersionStrictCleanupAndErrors(t *testing.T) {
 		p.absent(".contractual/changesets/a.md")
 		p.read(".contractual/changesets/c.md")
 	})
+}
+
+func TestQuotedVersionPath(t *testing.T) {
+	for _, tc := range []struct{ path, want string }{
+		{`C:\contracts\orders`, `'C:\contracts\orders'`},
+		{"bad\xffpath", "\"bad\\xffpath\""},
+		{"order's\nfile", `"order's\nfile"`},
+		{`a'b"c`, `"a'b\"c"`},
+	} {
+		got := versionPathDiagnostic(&os.PathError{Op: "open", Path: tc.path, Err: syscall.ENOENT})
+		if want := "ENOENT: no such file or directory, open " + tc.want; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
 }

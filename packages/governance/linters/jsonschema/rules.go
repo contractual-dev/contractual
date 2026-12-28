@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/contractual-dev/contractual/packages/differs/core"
+	"github.com/contractual-dev/contractual/packages/internal/diagnostic"
 	"github.com/contractual-dev/contractual/packages/types"
 )
 
@@ -284,7 +285,7 @@ func typeIncompatibleKeywords(schema *core.Object, path string, _ *core.Object) 
 				case "__proto__", "constructor", "toString", "valueOf", "toLocaleString", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__":
 					panic(styleException("applicableKeywords.includes is not a function"))
 				}
-				message := fmt.Sprintf("'%s' applies to type '%s' but schema declares type '%s'", key, entry.name, declaredName)
+				message := fmt.Sprintf("%s applies to type %s but schema declares type %s", diagnostic.Quote(key), diagnostic.Quote(entry.name), diagnostic.Quote(declaredName))
 				issues = append(issues, issue(path, "type-incompatible-keywords", warning, message))
 			}
 		}
@@ -292,12 +293,16 @@ func typeIncompatibleKeywords(schema *core.Object, path string, _ *core.Object) 
 	return issues
 }
 
+func numericBound(key string, value float64) string {
+	return fmt.Sprintf("%s (%s)", diagnostic.Quote(key), core.JSString(value))
+}
+
 func invalidNumericRange(schema *core.Object, path string, root *core.Object) []types.LintIssue {
 	issues := rangeCheck("invalid-numeric-range", "minimum", "maximum")(schema, path, root)
 	minimum, minOK := core.AsNumber(schema.Get("exclusiveMinimum"))
 	maximum, maxOK := core.AsNumber(schema.Get("exclusiveMaximum"))
 	if minOK && maxOK && maximum <= minimum {
-		message := fmt.Sprintf("'exclusiveMaximum' (%s) is not greater than 'exclusiveMinimum' (%s)", core.JSString(maximum), core.JSString(minimum))
+		message := numericBound("exclusiveMaximum", maximum) + " is not greater than " + numericBound("exclusiveMinimum", minimum)
 		issues = append(issues, issue(path, "invalid-numeric-range", failure, message))
 	}
 	return issues
@@ -308,7 +313,7 @@ func rangeCheck(id, minKey, maxKey string) func(*core.Object, string, *core.Obje
 		minimum, minOK := core.AsNumber(schema.Get(minKey))
 		maximum, maxOK := core.AsNumber(schema.Get(maxKey))
 		if minOK && maxOK && maximum < minimum {
-			message := fmt.Sprintf("'%s' (%s) is less than '%s' (%s)", maxKey, core.JSString(maximum), minKey, core.JSString(minimum))
+			message := numericBound(maxKey, maximum) + " is less than " + numericBound(minKey, minimum)
 			return []types.LintIssue{issue(path, id, failure, message)}
 		}
 		return nil
@@ -381,7 +386,7 @@ func requiredUndefinedProperty(schema *core.Object, path string, _ *core.Object)
 		name, isString := value.(string)
 		_, defined := keys[name]
 		if !isString || !defined {
-			message := fmt.Sprintf("Required property '%s' is not defined in 'properties'", core.JSString(value))
+			message := "Required property " + diagnostic.Quote(core.JSString(value)) + " is not defined in 'properties'"
 			issues = append(issues, issue(path, "required-undefined-property", warning, message))
 		}
 	}
