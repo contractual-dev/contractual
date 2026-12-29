@@ -391,6 +391,14 @@ func compareContract(scope string, c workspace.Contract, old, next *revisionWork
 		if loc, ok := newIndex(change.Path, followTerminal); ok {
 			f.After = &revisionLocation{next.sha, prefix + loc.Path, loc.Line, loc.Pointer}
 		}
+		// Parameter identity includes "in", but the logical path only
+		// names the parameter. A move can match a different parameter.
+		switch change.Category {
+		case string(types.ChangeTypeParameterRemoved):
+			f.After = nil
+		case string(types.ChangeTypeParameterAdded), string(types.ChangeTypeParameterRequiredAdded):
+			f.Before = nil
+		}
 		if kind == types.ContractTypeOpenAPI {
 			f.Operation = affectedOperation(change.Path, oldAPI, newAPI)
 		}
