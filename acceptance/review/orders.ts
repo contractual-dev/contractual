@@ -62,7 +62,12 @@ async function approve(acme: Checkout, formats: string, prepare?: () => void) {
   acme.git('remote', 'set-url', 'origin', 'https://github.com/' + repository + '.git');
   const external = formats === 'a referenced JSON schema';
   if (external) acme.write(shared, stringify(schema));
-  writeOrders(acme, formats === 'JSON and vendor JSON' ? [json, vendor] : [json], undefined, external);
+  writeOrders(
+    acme,
+    formats === 'JSON and vendor JSON' ? [json, vendor] : [json],
+    undefined,
+    external
+  );
   prepare?.();
   acme.commit('Existing service');
   acme.git('switch', '-qc', 'register');

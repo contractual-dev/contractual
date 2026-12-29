@@ -30,8 +30,27 @@ for the [domain decision tests](../internal/ACCEPTANCE.md).
 | Review | 71 | Orders response formats, local changes, proposals, history and CLI reports |
 | Registry | 42 | 41 product cases and one independent recorder qualification (`@observer`) |
 | [Action W1–W8](https://github.com/contractual-dev/action/tree/next/tests/acceptance) | 55 | GitHub behavior under controlled observations in the Action repository |
+| [Review evidence](features/review-evidence.feature) | 8 | Additional Orders checks for detection, demonstration, repair and changeset coverage |
+| [Guided feedback](features/action-guided-review.feature) | 8 | GitHub comment behavior exercised in the Action repository |
 
-These are inventory counts, independent of pass rates. Hosted GitHub events,
+These are inventory counts, independent of pass rates.
+
+## Evidence for a response change
+
+For a removed top-level response requirement, inspect the optional
+`findings[].evidence` on `contract diff`, `contract breaking` or `action check`.
+The CLI uses the resolved operation, status and media type for each comparison.
+The level `detected` describes a required-list change. The level `demonstrated`
+also supplies a synthetic `example`. The proposed schema accepted that object
+and the previous schema rejected it solely for the missing field. The compatibility
+decision is computed separately. Neither level demonstrates a runtime failure.
+
+The initial generator covers bounded, flat JSON object responses in OpenAPI
+3.1, including resolved references and vendor JSON. It uses fixed values.
+Unsupported shapes, unknown dialects, complex constraints and failed validation
+withhold the example. A missing example never establishes compatibility.
+
+Hosted GitHub events,
 permissions and package access require a separate run in a repository with
 approved contracts. The registry tests measure the observed provider only.
 The stable publication cases use the [Verdaccio guard](../adapters/verdaccio/README.md).

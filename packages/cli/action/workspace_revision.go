@@ -51,15 +51,16 @@ type revisionLocation struct {
 }
 
 type revisionFinding struct {
-	Scope     string               `json:"scope"`
-	Contract  string               `json:"contract"`
-	Category  string               `json:"category"`
-	Severity  types.ChangeSeverity `json:"severity"`
-	Message   string               `json:"message"`
-	Operation string               `json:"operation,omitempty"`
-	Path      string               `json:"path"`
-	Before    *revisionLocation    `json:"before,omitempty"`
-	After     *revisionLocation    `json:"after,omitempty"`
+	Evidence  *openapi.RequirementEvidence `json:"evidence,omitempty"`
+	Scope     string                       `json:"scope"`
+	Contract  string                       `json:"contract"`
+	Category  string                       `json:"category"`
+	Severity  types.ChangeSeverity         `json:"severity"`
+	Message   string                       `json:"message"`
+	Operation string                       `json:"operation,omitempty"`
+	Path      string                       `json:"path"`
+	Before    *revisionLocation            `json:"before,omitempty"`
+	After     *revisionLocation            `json:"after,omitempty"`
 }
 
 type revisionWorkspace struct {
@@ -379,7 +380,7 @@ func compareContract(scope string, c workspace.Contract, old, next *revisionWork
 		return result, nil, true
 	}
 	var findings []revisionFinding
-	for _, change := range result.Changes {
+	for i, change := range result.Changes {
 		f := revisionFinding{
 			Scope: scope, Contract: c.Name, Category: change.Category,
 			Severity: change.Severity, Message: change.Message, Path: change.Path,
@@ -393,6 +394,11 @@ func compareContract(scope string, c workspace.Contract, old, next *revisionWork
 		}
 		if kind == types.ContractTypeOpenAPI {
 			f.Operation = affectedOperation(change.Path, oldAPI, newAPI)
+			f.Evidence = openapi.ExplainRequirement(oldAPI, newAPI, change)
+			if f.Evidence != nil {
+				f.Message = f.Evidence.Message(f.Operation)
+				result.Changes[i].Message = f.Message
+			}
 		}
 		findings = append(findings, f)
 	}

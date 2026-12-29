@@ -1,7 +1,18 @@
 import { parse, stringify } from 'yaml';
 import { Feature } from '../mapper/mapper.js';
 import { type Checkout, orders, success, test as base, expect } from './acme.js';
-import { approve, check, content, json, vendor, xml, source, shared, schema, writeOrders } from './orders.js';
+import {
+  approve,
+  check,
+  content,
+  json,
+  vendor,
+  xml,
+  source,
+  shared,
+  schema,
+  writeOrders,
+} from './orders.js';
 
 const removed = {
   category: 'media-type-removed',
@@ -181,11 +192,14 @@ Feature(base, 'acceptance/features/orders-media.feature', ({ test, Examples, Sce
         writeOrders(acme, [xml]);
         return acme.commit('Replace JSON before the PR');
       });
-      const { review } = await When('a developer adds vendor JSON alongside XML in a new PR', () => {
-        acme.git('switch', '-qc', 'additional-format');
-        writeOrders(acme, [xml, vendor]);
-        return check(acme);
-      });
+      const { review } = await When(
+        'a developer adds vendor JSON alongside XML in a new PR',
+        () => {
+          acme.git('switch', '-qc', 'additional-format');
+          writeOrders(acme, [xml, vendor]);
+          return check(acme);
+        }
+      );
       await Then('strict review finds only an additive change in this PR', () => {
         expect(review.pr.from).toBe(target);
         expectChanges(review.pr.results, 'minor', [added]);
