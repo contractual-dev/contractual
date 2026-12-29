@@ -15,8 +15,8 @@ importers:
   .:
     devDependencies:
       '@cucumber/gherkin':
-        specifier: 39.1.0
-        version: 39.1.0
+        specifier: 43.1.2
+        version: 43.1.2
       '@cucumber/messages':
         specifier: 32.3.1
         version: 32.3.1
@@ -41,11 +41,14 @@ importers:
 
 packages:
 
-  '@cucumber/gherkin@39.1.0':
-    resolution: {integrity: sha512-pqmSO2bUWxJm3TbNrKXlDaHjL6c77+ez9kWmfCd9oRPeTRPEVH3spZvpAqdXYWOZYSNYwWFCAAeZ4RGpkauNoQ==}
+  '@cucumber/gherkin@43.1.2':
+    resolution: {integrity: sha512-f7sx8NUuRZJDwvTEbwyDp8DWpZxFl1STiA/skPIrf3SfkFRhNUDat5CjtiUoyzFaFsfywZxJE2N94mG5g7LmZQ==}
 
   '@cucumber/messages@32.3.1':
     resolution: {integrity: sha512-yNQq1KoXRYaEKrWMFmpUQX7TdeQuU9jeGgJAZ3dArTsC/T4NpJ6DnqaJIIgwPnz/wtQIQTNX7/h0rOuF5xY4qQ==}
+
+  '@cucumber/messages@35.0.0':
+    resolution: {integrity: sha512-lubB5srgXxXwz9uVIJXdk4dm+CdKj7qfrGNHqFvlBtt4wrUb9413KBOJUpdUWTasJmQe9pYAa2rYNIl3yfW4Ag==}
 
   '@esbuild/aix-ppc64@0.28.1':
     resolution: {integrity: sha512-Svl7tq8k/08+p6CXPpRjQ1fKX+1odH/BQbb48fV6fj3CWHhsoIOoY87w1oHXm0qEpkIK3ZfVgp0hed3XBXzXMQ==}
@@ -612,14 +615,16 @@ packages:
 
 snapshots:
 
-  '@cucumber/gherkin@39.1.0':
+  '@cucumber/gherkin@43.1.2':
     dependencies:
-      '@cucumber/messages': 32.3.1
+      '@cucumber/messages': 35.0.0
 
   '@cucumber/messages@32.3.1':
     dependencies:
       class-transformer: 0.5.1
       reflect-metadata: 0.2.2
+
+  '@cucumber/messages@35.0.0': {}
 
   '@esbuild/aix-ppc64@0.28.1':
     optional: true
