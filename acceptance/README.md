@@ -15,6 +15,21 @@ The [version command](features/review-version-history.feature) saves a local sna
 
 A syntax check confirms that Gherkin parses. Playwright discovery checks scenario names, tags and skips against the features. During execution the [mapper](mapper/README.md) checks each step's keyword, text and position. Only a run against the implementation can demonstrate a passing example. Record failures and missing prerequisites separately. The current JSON Schema linter also runs the previously skipped R02-03 case.
 
+## Checking source locations
+
+For workspace findings, open the reported file at the revision the finding describes.
+Resolve its JSON Pointer and check the value or object there. A filename or a
+property name in the message alone cannot establish that the link works.
+
+- For lint, follow local references to the file that owns the problem. If a
+  required field is missing, point to its existing parent.
+- For diff and breaking, check removals against the old document and additions
+  against the new one. For Action feedback, verify each side separately, including
+  the commit, filename and line. An ambiguous match must not produce a guessed link.
+- The document root is `#`. Each slash starts a token. Preserve empty property
+  names, and escape `~` as `~0` and `/` as `~1` within a token. For example,
+  the schema of a property named `a/b~c` is at `#/properties/a~1b~0c`.
+
 ## Running the checks
 
 Start with the [native harness prerequisites](../test-harness/README.md#next-beta-acceptance-tests).
@@ -27,7 +42,7 @@ for the [domain decision tests](../internal/ACCEPTANCE.md).
 | Regression | 360 | CLI and bridge behavior traced to 362 inherited case IDs |
 | Compatibility | 4 | Request and response type direction |
 | Project status | 19 | Offline workspace discovery, setup and contract context |
-| Review | 71 | Orders response formats, local changes, proposals, history and CLI reports |
+| Review | 74 | Lint locations, Orders response formats, local changes, proposals, history and CLI reports |
 | Registry | 42 | 41 product cases and one independent recorder qualification (`@observer`) |
 | [Action W1–W8](https://github.com/contractual-dev/action/tree/next/tests/acceptance) | 55 | GitHub behavior under controlled observations in the Action repository |
 | [Review evidence](features/review-evidence.feature) | 8 | Additional Orders checks for detection, demonstration, repair and changeset coverage |

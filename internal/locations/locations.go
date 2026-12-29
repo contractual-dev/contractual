@@ -105,42 +105,10 @@ func (d Document) locate(pointer string, followTerminal bool, target func(string
 			}
 			parts = parts[1:]
 		}
-		// A sibling authored next to a $ref takes precedence at that level.
-		for current.node.Kind == yaml.MappingNode {
-			ref := current.field("$ref").node
-			if ref == nil || (terminal && !followTerminal) || (!terminal && current.field(key).node != nil) {
-				break
-			}
-			uri, err := url.Parse(ref.Value)
-			if visited[ref] || err != nil {
+		if !terminal || followTerminal {
+			d, current = d.follow(current, key, terminal, target, visited)
+			if current.node == nil {
 				return Location{}, false
-			}
-			visited[ref] = true
-			if target != nil {
-				d = target(d.path + "#" + current.pointer + "/$ref")
-				if d.root == nil {
-					return Location{}, false
-				}
-			} else if !strings.HasPrefix(ref.Value, "#/") {
-				return Location{}, false
-			}
-			current = cursor{node: d.root, line: d.root.Line}
-			if uri.Fragment == "" {
-				continue
-			}
-			fragment, ok := strings.CutPrefix(uri.Fragment, "/")
-			if !ok {
-				return Location{}, false
-			}
-			for _, segment := range strings.Split(fragment, "/") {
-				part := core.DecodeJSONPointerSegment(segment)
-				if core.EscapeJSONPointer(part) != segment {
-					return Location{}, false
-				}
-				current = current.child(part)
-				if current.node == nil {
-					return Location{}, false
-				}
 			}
 		}
 
@@ -148,7 +116,7 @@ func (d Document) locate(pointer string, followTerminal bool, target func(string
 			return Location{Path: d.path, Pointer: current.pointer, Line: current.line}, true
 		}
 		if current.node.Kind == yaml.SequenceNode && strings.HasSuffix(current.pointer, "/parameters") {
-			current = current.parameter(key)
+			current = current.parameter(key, d, target)
 		} else {
 			current = current.child(key)
 		}
@@ -156,6 +124,48 @@ func (d Document) locate(pointer string, followTerminal bool, target func(string
 			return Location{}, false
 		}
 	}
+}
+
+func (d Document) follow(current cursor, key string, terminal bool, target func(string) Document, visited map[*yaml.Node]bool) (Document, cursor) {
+	// A sibling authored next to a $ref takes precedence at that level.
+	for current.node.Kind == yaml.MappingNode {
+		ref := current.field("$ref").node
+		if ref == nil || (!terminal && current.field(key).node != nil) {
+			break
+		}
+		uri, err := url.Parse(ref.Value)
+		if visited[ref] || err != nil {
+			return Document{}, cursor{}
+		}
+		visited[ref] = true
+		if target != nil {
+			d = target(d.path + "#" + current.pointer + "/$ref")
+			if d.root == nil {
+				return Document{}, cursor{}
+			}
+		} else if !strings.HasPrefix(ref.Value, "#/") {
+			return Document{}, cursor{}
+		}
+		current = cursor{node: d.root, line: d.root.Line}
+		if uri.Fragment == "" {
+			continue
+		}
+		fragment, ok := strings.CutPrefix(uri.Fragment, "/")
+		if !ok {
+			return Document{}, cursor{}
+		}
+		for _, segment := range strings.Split(fragment, "/") {
+			part := core.DecodeJSONPointerSegment(segment)
+			if core.EscapeJSONPointer(part) != segment {
+				return Document{}, cursor{}
+			}
+			current = current.child(part)
+			if current.node == nil {
+				return Document{}, cursor{}
+			}
+		}
+	}
+	return d, current
 }
 
 func (c cursor) child(key string) cursor {
@@ -189,12 +199,18 @@ func (c cursor) field(key string) cursor {
 
 // A differ path includes a parameter name but omits its location (query,
 // header, etc.). Suppress ambiguous links instead of guessing which one.
-func (c cursor) parameter(name string) cursor {
+func (c cursor) parameter(name string, d Document, target func(string) Document) cursor {
 	var result cursor
 	for i := range c.node.Content {
 		item := c.child(strconv.Itoa(i))
-		key := item.field("name").node
-		if key != nil && key.Value == name {
+		// Use the definition only to identify the parameter. Retain the
+		// authored item so additions and removals still point to its use.
+		_, definition := d.follow(item, "name", false, target, make(map[*yaml.Node]bool))
+		key := definition.field("name").node
+		if key == nil || key.Kind != yaml.ScalarNode {
+			return cursor{}
+		}
+		if key.Value == name {
 			if result.node != nil {
 				return cursor{}
 			}

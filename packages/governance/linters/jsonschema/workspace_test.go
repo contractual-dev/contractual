@@ -8,6 +8,31 @@ import (
 	"testing"
 )
 
+func TestWorkspaceStylePointers(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "schema.json")
+	const schema = `{
+		"description": "Orders",
+		"patternProperties": {"a/b~c": {"format":"order-id"}},
+		"$defs": {"a/b~c": {"allOf":[{"format":"order-id"}]}}
+	}`
+	if err := os.WriteFile(filename, []byte(schema), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LintWorkspace(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"", "", "/patternProperties/a~1b~0c", "/$defs/a~1b~0c/allOf/0"}
+	if len(got.Warnings) != len(want) {
+		t.Fatalf("unexpected warnings: %+v", got.Warnings)
+	}
+	for i, issue := range got.Warnings {
+		if issue.Path != want[i] {
+			t.Errorf("%s: got %q, want %q", issue.Rule.Or(""), issue.Path, want[i])
+		}
+	}
+}
+
 func TestWorkspaceDialect(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "schema.json")
 	for _, tc := range []struct {

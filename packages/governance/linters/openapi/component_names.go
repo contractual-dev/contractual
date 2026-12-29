@@ -37,7 +37,7 @@ type uniqueComponents struct {
 }
 
 func (at location) absolutePointer() string {
-	if at.pointer == "#/" {
+	if at.pointer == "#" {
 		return at.source
 	}
 	return at.source + at.pointer

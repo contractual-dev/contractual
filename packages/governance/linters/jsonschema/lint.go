@@ -53,7 +53,11 @@ func LintJsonSchema(specPath string, options types.LintOptions) (types.LintResul
 
 // LintJsonSchemaObject performs meta-validation followed by the style checks.
 // Meta errors precede style errors, with warnings collected independently.
-func LintJsonSchemaObject(schema SchemaNode, options types.LintOptions) (result types.LintResult, err error) {
+func LintJsonSchemaObject(schema SchemaNode, options types.LintOptions) (types.LintResult, error) {
+	return lintJsonSchemaObject(schema, options, false)
+}
+
+func lintJsonSchemaObject(schema SchemaNode, options types.LintOptions, pointers bool) (result types.LintResult, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			if exception, ok := recovered.(styleException); ok {
@@ -69,10 +73,17 @@ func LintJsonSchemaObject(schema SchemaNode, options types.LintOptions) (result 
 		if err != nil {
 			return result, err
 		}
+		if pointers {
+			for i := range issues {
+				if issues[i].Path == "/" {
+					issues[i].Path = ""
+				}
+			}
+		}
 		result.Errors = append(result.Errors, issues...)
 	}
 	if skip, _ := options["skipStyleRules"].(bool); !skip {
-		for _, found := range RunLintRules(schema, ruleSet(options["enabledRules"]), ruleSet(options["disabledRules"])) {
+		for _, found := range runLintRules(schema, ruleSet(options["enabledRules"]), ruleSet(options["disabledRules"]), pointers) {
 			if found.Severity == failure {
 				result.Errors = append(result.Errors, found)
 			} else {

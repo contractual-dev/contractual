@@ -112,7 +112,11 @@ func (c *localCommand) execute() error {
 		}
 		for _, result := range results {
 			for _, issue := range append(result.Errors, result.Warnings...) {
-				c.findings = append(c.findings, workspaceFinding{issue.Rule.Or("lint"), result.SpecPath + "#" + strings.TrimPrefix(issue.Path, "#"), string(issue.Severity), issue.Message})
+				source := issue.Source
+				if source == "" {
+					source = result.SpecPath
+				}
+				c.findings = append(c.findings, workspaceFinding{issue.Rule.Or("lint"), source + "#" + strings.TrimPrefix(issue.Path, "#"), string(issue.Severity), issue.Message})
 			}
 			if c.String("format") != "json" {
 				c.Output.Println(result.Contract, len(result.Errors), "errors,", len(result.Warnings), "warnings")

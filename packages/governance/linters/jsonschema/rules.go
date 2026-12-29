@@ -81,6 +81,10 @@ func GetRuleDescription(ruleID string) (string, bool) {
 // Like the original rule API, a malformed keyword shape can raise a style
 // exception. LintJsonSchemaObject exposes those exceptions as Go errors.
 func RunLintRules(schema SchemaNode, enabledRules, disabledRules map[string]struct{}) []types.LintIssue {
+	return runLintRules(schema, enabledRules, disabledRules, false)
+}
+
+func runLintRules(schema SchemaNode, enabledRules, disabledRules map[string]struct{}, pointers bool) []types.LintIssue {
 	issues := []types.LintIssue{}
 	root, ok := core.AsObject(schema)
 	if !ok {
@@ -101,7 +105,11 @@ func RunLintRules(schema SchemaNode, enabledRules, disabledRules map[string]stru
 		return issues
 	}
 
-	walkSchema(root, "/", func(node *core.Object, path string) {
+	rootPath := "/"
+	if pointers {
+		rootPath = ""
+	}
+	walkSchema(root, rootPath, pointers, func(node *core.Object, path string) {
 		for _, rule := range activeRules {
 			issues = append(issues, rule.Check(node, path, root)...)
 		}
@@ -114,28 +122,28 @@ func issue(path, id string, severity types.LintSeverity, message string) types.L
 }
 
 func missingSchema(schema *core.Object, path string, root *core.Object) []types.LintIssue {
-	if path == "/" && schema == root && !core.Truthy(schema.Get("$schema")) {
+	if schema == root && !core.Truthy(schema.Get("$schema")) {
 		return []types.LintIssue{issue(path, "missing-schema", warning, "No $schema declared. Consider adding \"$schema\": \"https://json-schema.org/draft/2020-12/schema\"")}
 	}
 	return nil
 }
 
 func schemaNotAtRoot(schema *core.Object, path string, root *core.Object) []types.LintIssue {
-	if path != "/" && schema != root && core.Truthy(schema.Get("$schema")) && !core.Truthy(schema.Get("$id")) {
+	if schema != root && core.Truthy(schema.Get("$schema")) && !core.Truthy(schema.Get("$id")) {
 		return []types.LintIssue{issue(path, "schema-not-at-root", warning, "$schema without $id in non-root location. $schema should only appear at resource roots.")}
 	}
 	return nil
 }
 
 func missingTitle(schema *core.Object, path string, root *core.Object) []types.LintIssue {
-	if path == "/" && schema == root && !core.Truthy(schema.Get("title")) {
+	if schema == root && !core.Truthy(schema.Get("title")) {
 		return []types.LintIssue{issue(path, "missing-title", warning, "Root schema has no title. Consider adding one for documentation.")}
 	}
 	return nil
 }
 
 func missingDescription(schema *core.Object, path string, root *core.Object) []types.LintIssue {
-	if path == "/" && schema == root && !core.Truthy(schema.Get("description")) {
+	if schema == root && !core.Truthy(schema.Get("description")) {
 		return []types.LintIssue{issue(path, "missing-description", warning, "Root schema has no description. Consider adding one for documentation.")}
 	}
 	return nil

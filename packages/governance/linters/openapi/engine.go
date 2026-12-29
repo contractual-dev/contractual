@@ -7,6 +7,7 @@ package openapi
 import (
 	"errors"
 	"math"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -37,16 +38,6 @@ func str(value any) string {
 func truth(value any) bool { return core.Truthy(value) }
 
 func jsString(value any) string { return core.JSString(value) }
-
-func child(pointer string, keys ...string) string {
-	for _, key := range keys {
-		if pointer == "#/" {
-			pointer = "#"
-		}
-		pointer += "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
-	}
-	return pointer
-}
 
 func valueType(value any) string {
 	if value == core.Undefined {
@@ -97,7 +88,10 @@ type location struct {
 }
 
 func (l location) child(keys ...string) location {
-	return location{l.source, child(l.pointer, keys...)}
+	for _, key := range keys {
+		l.pointer = core.JoinPath(l.pointer, key)
+	}
+	return l
 }
 
 type resolvedReference struct {
@@ -153,6 +147,8 @@ type requirement struct {
 }
 
 type engine struct {
+	document             *bundle.Document
+	workspaceDir         string
 	fatal                error
 	doNotResolveExamples bool
 	root                 *object
@@ -180,9 +176,11 @@ type engine struct {
 	parameterIDs        map[location]map[string]bool
 }
 
-func lintDocument(root *object, at location, draft string, rules settings, resolve referenceResolver, doNotResolveExamples bool) ([]types.LintIssue, error) {
+func lintDocument(document *bundle.Document, draft string, rules settings, doNotResolveExamples bool, workspaceDir string) ([]types.LintIssue, error) {
+	root, at := document.Root, location{document.Source, "#"}
 	e := &engine{
-		root: root, rootAt: at, draft: draft, rules: rules, resolve: resolve, doNotResolveExamples: doNotResolveExamples,
+		document: document, workspaceDir: workspaceDir,
+		root: root, rootAt: at, draft: draft, rules: rules, resolve: documentResolver(document, workspaceDir == ""), doNotResolveExamples: doNotResolveExamples,
 		active: make(map[location]bool), visited: make(map[visitedNode]bool), composedRefs: make(map[visitedNode]bool),
 		componentByLocation: make(map[location]*component),
 		usedSchemes:         make(map[string]bool), schemeDefinitions: make(map[string]*object),
@@ -218,6 +216,19 @@ func (e *engine) reportSeverity(rule string, at location, message, override stri
 		severity = types.LintSeverityError
 	}
 	issue := types.LintIssue{Path: at.pointer, Message: message, Rule: types.Some(rule), Severity: severity}
+	if e.workspaceDir != "" {
+		if at.source != e.rootAt.source {
+			source, err := filepath.Rel(e.workspaceDir, at.source)
+			if err != nil || !filepath.IsLocal(source) {
+				e.fatal = errors.New("lint diagnostic outside workspace")
+				return
+			}
+			issue.Source = filepath.ToSlash(source)
+		}
+		issue.Path = e.document.AuthoredPointer(at.source, at.pointer)
+	} else if issue.Path == "#" {
+		issue.Path = "#/"
+	}
 	e.problems = append(e.problems, issue)
 }
 
