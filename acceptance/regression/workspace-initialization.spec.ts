@@ -53,8 +53,11 @@ Feature(base, 'acceptance/features/workspace-initialization.feature', ({ test, R
         await Given(given, () => create(w));
         const r = await When(`I register Payments at 2.4.0 using "${row.command}"`, () => register(w, row.command, '2.4.0'));
         const result = files(w);
-        await Then('the workspace records the original Payments path and the exact initial version', () => {
+        await Then('the terminal confirms registration of payments-api at 2.4.0', () => {
           expect(r.exitCode, r.stderr).toBe(0);
+          expect(r.stdout).toContain('Registered payments-api 2.4.0');
+        });
+        await And('the workspace records the original Payments path and the exact initial version', () => {
           expect(parse(result['contractual.yaml']).contracts).toEqual({ 'payments-api': { source } });
           expect(JSON.parse(result['.contractual/contracts/payments-api/version.json'])).toEqual({version: '2.4.0'});
         });
@@ -96,7 +99,8 @@ Feature(base, 'acceptance/features/workspace-initialization.feature', ({ test, R
         const before = files(w);
         const r = await When('I try to register the same contract at 4.0.0', () => register(w, 'init', '4.0.0'));
         await Then('registration fails and all files retain their original bytes', () => {
-          expect(r.exitCode).not.toBe(0);
+          expect(r.exitCode, r.stderr).toBe(1);
+          expect(r.stderr).toContain(legacy ? 'snapshot project detected' : source + ' is already registered');
           expect(files(w)).toEqual(before);
         });
       });

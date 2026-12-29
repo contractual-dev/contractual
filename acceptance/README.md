@@ -24,7 +24,7 @@ for the [domain decision tests](../internal/ACCEPTANCE.md).
 
 | Evidence | Cases | What it establishes |
 | --- | ---: | --- |
-| Regression | 358 | CLI and bridge behavior traced to 362 inherited case IDs |
+| Regression | 360 | CLI and bridge behavior traced to 362 inherited case IDs |
 | Compatibility | 4 | Request and response type direction |
 | Project status | 19 | Offline workspace discovery, setup and contract context |
 | Review | 71 | Orders response formats, local changes, proposals, history and CLI reports |

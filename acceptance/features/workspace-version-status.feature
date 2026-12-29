@@ -47,4 +47,5 @@ Feature: See where each contract stands before versioning
     And the same changeset requests a patch for user-schema from 1.5.0
     When I run "contractual status"
     Then the command succeeds
-    And the projections include a major release at 2.0.0 and a patch at 1.5.1
+    And order-schema shows a major bump from 1.0.0 to 2.0.0
+    And user-schema shows a patch bump from 1.5.0 to 1.5.1
