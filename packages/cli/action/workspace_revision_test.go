@@ -12,6 +12,48 @@ import (
 	"testing"
 )
 
+func TestParameterMoveDoesNotLinkTheOtherParameter(t *testing.T) {
+	root, _, commit := diffRepo(t)
+	const file = ".contractual/contracts/orders/openapi.yaml"
+	const doc = `openapi: 3.1.0
+info: {title: Orders, version: 1.0.0}
+paths:
+  /orders:
+    get:
+      parameters:
+        - {name: id, in: query, schema: {type: string}}
+      responses:
+        '200': {description: OK}
+`
+	put(t, root, ".contractual/contracts/orders/version.json", `{"version":"1.0.0"}`)
+	put(t, root, file, doc)
+	base := commit()
+	repo := gitRepo(root)
+	old := repo.workspaceAt(base)
+	c, _ := old.contract("orders")
+	for _, tc := range []struct{ replacement, category string }{
+		{"in: header", "parameter-added"},
+		{"in: header, required: true", "parameter-required-added"},
+	} {
+		put(t, root, file, strings.Replace(doc, "in: query", tc.replacement, 1))
+		head := commit()
+		_, findings, ok := compareContract("pr", c, old, repo.workspaceAt(head))
+		if !ok || len(findings) != 2 {
+			t.Fatalf("expected one removal and one addition, got %+v", findings)
+		}
+		const pointer = "/paths/~1orders/get/parameters/0"
+		before := revisionLocation{base, file, 7, pointer}
+		after := revisionLocation{head, file, 7, pointer}
+		removed, added := findings[0], findings[1]
+		if removed.Category != "parameter-removed" || removed.Before == nil || *removed.Before != before || removed.After != nil {
+			t.Errorf("query removal must link only to the base, got %+v", removed)
+		}
+		if added.Category != tc.category || added.Before != nil || added.After == nil || *added.After != after {
+			t.Errorf("header addition must link only to the head, got %+v", added)
+		}
+	}
+}
+
 func TestWorkspaceRevisionEvidence(t *testing.T) {
 	root := t.TempDir()
 	git := func(args ...string) string {
