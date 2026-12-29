@@ -9,14 +9,14 @@ import (
 	"github.com/contractual-dev/contractual/packages/differs/core"
 )
 
-// walkSchema preserves the original keyword traversal and style paths. The root
-// is "/" so a child path starts with "//"; only pattern keys are URI encoded.
-func walkSchema(schema *core.Object, path string, visitor func(*core.Object, string)) {
+// Workspace diagnostics use JSON Pointers. Legacy style rules used a "/"
+// root and URI-encoded pattern names, which existing integrations still read.
+func walkSchema(schema *core.Object, path string, pointers bool, visitor func(*core.Object, string)) {
 	visitor(schema, path)
 
 	walk := func(value any, childPath string) {
 		if object, ok := core.AsObject(value); ok {
-			walkSchema(object, childPath, visitor)
+			walkSchema(object, childPath, pointers, visitor)
 		}
 	}
 	walkField := func(key string) {
@@ -27,7 +27,9 @@ func walkSchema(schema *core.Object, path string, visitor func(*core.Object, str
 		if entries, ok := core.AsObject(value); ok {
 			for _, name := range entries.Keys() {
 				childName := name
-				if encodeKeys {
+				if pointers {
+					childName = core.EscapeJSONPointer(name)
+				} else if encodeKeys {
 					childName = encodeURIComponent(name)
 				}
 				walk(entries.Get(name), path+"/"+key+"/"+childName)

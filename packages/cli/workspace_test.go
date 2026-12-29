@@ -153,6 +153,55 @@ func TestLocalVersioning(t *testing.T) {
 	}
 }
 
+func TestWorkspaceLintPointsToAuthoredFields(t *testing.T) {
+	dir := t.TempDir()
+	const entry = ".contractual/contracts/payments/openapi.yaml"
+	for name, contents := range map[string]string{
+		"redocly.yaml": "rules: {operation-operationId-unique: error, operation-summary: error, info-contact: error}\n",
+		".contractual/contracts/payments/version.json": `{"version":"1.0.0"}`,
+		entry: `openapi: 3.0.3
+info: {title: Payments, version: 1.0.0}
+paths:
+  /payments:
+    get: {operationId: list, summary: All payments, responses: {}}
+  /old~payments:
+    get: {operationId: list, responses: {}}
+`,
+	} {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(contents), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, diag bytes.Buffer
+	code := cli.Run([]string{"contract", "lint", "payments", "--format", "json"}, commands.Runtime{Cwd: dir, Output: presentation.Output{Out: &out, Err: &diag}}, "test")
+	var report struct {
+		Findings []struct{ Code, Location string }
+	}
+	if code != 1 || json.Unmarshal(out.Bytes(), &report) != nil {
+		t.Fatalf("exit %d: %s %s", code, out.String(), diag.String())
+	}
+	// An absent field belongs to its containing object. A duplicated value
+	// belongs to the actual key, never a key named after the value.
+	want := map[string]string{
+		"info-contact":                 entry + "#/info",
+		"operation-summary":            entry + "#/paths/~1old~0payments/get",
+		"operation-operationId-unique": entry + "#/paths/~1old~0payments/get/operationId",
+	}
+	for _, finding := range report.Findings {
+		if finding.Location != want[finding.Code] {
+			t.Errorf("%s: got %q, want %q", finding.Code, finding.Location, want[finding.Code])
+		}
+		delete(want, finding.Code)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing diagnostics: %v", want)
+	}
+}
+
 func TestWorkspaceLintResolvesNestedFiles(t *testing.T) {
 	dir := t.TempDir()
 	base := filepath.Join(dir, ".contractual/contracts/payments")

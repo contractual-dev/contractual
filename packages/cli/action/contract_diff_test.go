@@ -222,3 +222,63 @@ func TestContractDiffBooleanRootLocation(t *testing.T) {
 		t.Fatalf("expected a root pointer, got %+v %v", got, err)
 	}
 }
+
+func TestComparisonLocationsAcrossReferenceTargets(t *testing.T) {
+	for _, tc := range []struct {
+		name, entry, document, before, after, logical, physical string
+	}{
+		{
+			name:     "JSON Schema property with escaped tokens",
+			entry:    "order.schema.json",
+			document: `{"type":"object","properties":{"a/b~":{"$ref":"./source.json#/field"}}}`,
+			before:   `{"field":{"type":"number"}}`,
+			after:    `{"field":{"type":"integer"}}`,
+			logical:  "/properties/a~1b~0/type",
+			physical: "/field/type",
+		},
+		{
+			name:  "OpenAPI referenced query parameter",
+			entry: "openapi.yaml",
+			document: `openapi: 3.1.0
+info: {title: Orders, version: 1.0.0}
+paths:
+  /orders:
+    get:
+      parameters:
+        - {$ref: './source.json#/field'}
+      responses:
+        '200': {description: OK}
+`,
+			before:   `{"field":{"name":"limit","in":"query","schema":{"type":"number"}}}`,
+			after:    `{"field":{"name":"limit","in":"query","schema":{"type":"integer"}}}`,
+			logical:  "/paths/~1orders/get/parameters/limit/schema/type",
+			physical: "/field/schema/type",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, _, commit := diffRepo(t)
+			put(t, root, "contractual.yaml", "contracts:\n  orders:\n    source: "+tc.entry+"\n")
+			put(t, root, ".contractual/contracts/orders/version.json", `{"version":"1.0.0"}`)
+			put(t, root, tc.entry, tc.document)
+			put(t, root, "source.json", tc.before)
+			base := commit()
+			put(t, root, tc.entry, strings.Replace(tc.document, "source.json", "next.json", 1))
+			put(t, root, "next.json", "\n"+tc.after)
+			head := commit()
+
+			got, err := CompareContract(root, "orders", base)
+			if err != nil || got.SuggestedBump != "major" || len(got.Findings) != 1 || got.Findings[0].Pointer != tc.logical || got.Findings[0].Location != "next.json#"+tc.physical {
+				t.Errorf("wrong CLI provenance: %+v %v", got, err)
+			}
+			repo := gitRepo(root)
+			old := repo.workspaceAt(base)
+			c, _ := old.contract("orders")
+			_, findings, ok := compareContract("pr", c, old, repo.workspaceAt(head))
+			before := revisionLocation{base, "source.json", 1, tc.physical}
+			after := revisionLocation{head, "next.json", 2, tc.physical}
+			if !ok || len(findings) != 1 || findings[0].Path != tc.logical || findings[0].Before == nil || *findings[0].Before != before || findings[0].After == nil || *findings[0].After != after {
+				t.Fatalf("want %+v and %+v, got %+v", before, after, findings)
+			}
+		})
+	}
+}

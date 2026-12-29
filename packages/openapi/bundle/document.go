@@ -81,6 +81,9 @@ type Options struct {
 	HTTPClient           *http.Client
 	Headers              []Header
 	DoNotResolveExamples bool
+	// PreserveEmptyKeys distinguishes the root (#) from an empty key (#/).
+	// The legacy Redocly resolver ignores empty pointer segments.
+	PreserveEmptyKeys bool
 }
 
 type loadedDocument struct {
@@ -184,7 +187,10 @@ func (l *documentLoader) direct(ref, source string, active map[string]bool) (Tar
 		return Target{}, err
 	}
 	result := Target{Source: targetSource, Pointer: "#/", Value: loaded.value, Root: loaded.object}
-	if !hasFragment || fragment == "" || fragment == "/" {
+	if l.options.PreserveEmptyKeys {
+		result.Pointer = "#"
+	}
+	if !hasFragment || fragment == "" || fragment == "/" && !l.options.PreserveEmptyKeys {
 		return result, nil
 	}
 	if !strings.HasPrefix(fragment, "/") {
@@ -201,7 +207,7 @@ func (l *documentLoader) direct(ref, source string, active map[string]bool) (Tar
 	}
 	for _, part := range strings.Split(strings.TrimPrefix(fragment, "/"), "/") {
 		// The Redocly pointer parser filters empty segments.
-		if part == "" {
+		if part == "" && !l.options.PreserveEmptyKeys {
 			continue
 		}
 		token, err := url.PathUnescape(part)
@@ -226,9 +232,30 @@ func (l *documentLoader) direct(ref, source string, active map[string]bool) (Tar
 			return Target{}, &ReferenceError{Kind: MissingPointer, Source: targetSource, Ref: ref}
 		}
 		result.Value = value
-		result.Pointer = appendPointer(result.Pointer, token)
+		if l.options.PreserveEmptyKeys {
+			result.Pointer = core.JoinPath(result.Pointer, token)
+		} else {
+			result.Pointer = appendPointer(result.Pointer, token)
+		}
 	}
 	return result, nil
+}
+
+// AuthoredPointer returns the deepest existing owner of a lint diagnostic.
+// A missing field belongs to its containing object. Inspect the original
+// document without fetching or following any additional references.
+func (d *Document) AuthoredPointer(source, pointer string) string {
+	doc := d.resolver.docs[source]
+	if pointer == "#/" && !d.resolver.options.PreserveEmptyKeys {
+		return ""
+	}
+	for strings.HasPrefix(pointer, "#/") {
+		if _, ok := atPointer(doc.value, pointer); ok {
+			return pointer[1:]
+		}
+		pointer = pointer[:strings.LastIndexByte(pointer, '/')]
+	}
+	return ""
 }
 
 func lookup(value any, key string) (any, bool) {

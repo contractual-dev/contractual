@@ -29,7 +29,7 @@ func LintWorkspace(filename string) (types.LintResult, error) {
 		dialect, _ = obj.Get("$schema").(string)
 	}
 	if dialect == "" {
-		result, err := LintJsonSchemaObject(schema, nil)
+		result, err := lintJsonSchemaObject(schema, nil, true)
 		result.SpecPath = filename
 		return result, err
 	}
@@ -47,13 +47,23 @@ func LintWorkspace(filename string) (types.LintResult, error) {
 		if err != nil {
 			return types.LintResult{}, err
 		}
-		result, err := LintJsonSchemaObject(schema, types.LintOptions{"skipMetaValidation": true})
+		result, err := lintJsonSchemaObject(schema, types.LintOptions{"skipMetaValidation": true}, true)
 		result.SpecPath = filename
 		if err != nil {
 			return result, err
 		}
 		if problem := validator.Validate(engineValue(schema)); problem != nil {
-			result.Errors = append(result.Errors, issue("/", "invalid-schema", failure, problem.Error()))
+			// The validator groups failures under references. Descend through
+			// wrappers but retain the common owner for multiple diagnostics.
+			pointer := ""
+			var invalid *engine.ValidationError
+			if errors.As(problem, &invalid) {
+				for len(invalid.Causes) == 1 {
+					invalid = invalid.Causes[0]
+				}
+				pointer = core.JoinPath("", invalid.InstanceLocation...)
+			}
+			result.Errors = append(result.Errors, issue(pointer, "invalid-schema", failure, problem.Error()))
 		}
 		return result, nil
 	}

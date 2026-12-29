@@ -89,7 +89,7 @@ func TestRecommendedRuleSpecimens(t *testing.T) {
 				t.Fatal(err)
 			}
 			rules := settings{specimen.Rule: setting}
-			got, err := lintDocument(document.Root, location{document.Source, "#/"}, draft, rules, documentResolver(document), false)
+			got, err := lintDocument(document, draft, rules, false, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -165,7 +165,7 @@ func testFileSpecimens(t *testing.T, fixture string) {
 				}
 				rules = settings{specimen.Rule: setting}
 			}
-			got, err := lintDocument(document.Root, location{document.Source, "#/"}, draft, rules, documentResolver(document), false)
+			got, err := lintDocument(document, draft, rules, false, "")
 			if err != nil {
 				t.Fatal(err)
 			}
