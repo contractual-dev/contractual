@@ -109,6 +109,7 @@ func TestUnavailableSourceHasNoGuessedLocation(t *testing.T) {
 		{"api.yaml", "type: string\n---\ntype: number", "/type"},
 		{"api.yaml", "type: string\ntype: integer", "/type"},
 		{"api.yaml", "parameters: [{name: id, in: path}, {name: id, in: header}]", "/parameters/id"},
+		{"api.yaml", "parameters: [{name: id, in: path}, {$ref: '#/header'}]\nheader: {name: id, in: header}", "/parameters/id"},
 		{"api.yaml", "a: {$ref: '#/b'}\nb: {$ref: '#/a'}", "/a/type"},
 		{"api.yaml", "a: {$ref: other.yaml}", "/a/type"},
 		{"schema.json", "type: integer", "/type"},
