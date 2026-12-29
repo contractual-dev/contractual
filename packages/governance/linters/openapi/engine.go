@@ -39,16 +39,6 @@ func truth(value any) bool { return core.Truthy(value) }
 
 func jsString(value any) string { return core.JSString(value) }
 
-func child(pointer string, keys ...string) string {
-	for _, key := range keys {
-		if pointer == "#/" {
-			pointer = "#"
-		}
-		pointer += "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
-	}
-	return pointer
-}
-
 func valueType(value any) string {
 	if value == core.Undefined {
 		return "undefined"
@@ -98,7 +88,10 @@ type location struct {
 }
 
 func (l location) child(keys ...string) location {
-	return location{l.source, child(l.pointer, keys...)}
+	for _, key := range keys {
+		l.pointer = core.JoinPath(l.pointer, key)
+	}
+	return l
 }
 
 type resolvedReference struct {
@@ -184,10 +177,10 @@ type engine struct {
 }
 
 func lintDocument(document *bundle.Document, draft string, rules settings, doNotResolveExamples bool, workspaceDir string) ([]types.LintIssue, error) {
-	root, at := document.Root, location{document.Source, "#/"}
+	root, at := document.Root, location{document.Source, "#"}
 	e := &engine{
 		document: document, workspaceDir: workspaceDir,
-		root: root, rootAt: at, draft: draft, rules: rules, resolve: documentResolver(document), doNotResolveExamples: doNotResolveExamples,
+		root: root, rootAt: at, draft: draft, rules: rules, resolve: documentResolver(document, workspaceDir == ""), doNotResolveExamples: doNotResolveExamples,
 		active: make(map[location]bool), visited: make(map[visitedNode]bool), composedRefs: make(map[visitedNode]bool),
 		componentByLocation: make(map[location]*component),
 		usedSchemes:         make(map[string]bool), schemeDefinitions: make(map[string]*object),
@@ -233,6 +226,8 @@ func (e *engine) reportSeverity(rule string, at location, message, override stri
 			issue.Source = filepath.ToSlash(source)
 		}
 		issue.Path = e.document.AuthoredPointer(at.source, at.pointer)
+	} else if issue.Path == "#" {
+		issue.Path = "#/"
 	}
 	e.problems = append(e.problems, issue)
 }

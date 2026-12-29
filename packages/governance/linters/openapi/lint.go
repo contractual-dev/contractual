@@ -52,6 +52,7 @@ func LintWorkspace(dir, specPath string) (types.LintResult, error) {
 	conf.workspaceDir = dir
 	conf.resolverOptions = bundle.ConfigResolverOptions(layers)
 	conf.resolverOptions.HTTPClient = client
+	conf.resolverOptions.PreserveEmptyKeys = true
 	return lintConfigured(specPath, conf, nil)
 }
 
@@ -117,13 +118,19 @@ func lintFile(path string, conf *config) ([]types.LintIssue, error) {
 	return lintDocument(document, draft, rules, conf.resolverOptions.DoNotResolveExamples, conf.workspaceDir)
 }
 
-func documentResolver(document *bundle.Document) referenceResolver {
+func documentResolver(document *bundle.Document, legacy bool) referenceResolver {
+	at := func(target bundle.Target) location {
+		if legacy && target.Pointer == "#/" {
+			target.Pointer = "#"
+		}
+		return location{target.Source, target.Pointer}
+	}
 	return func(from location, ref string) (resolvedReference, error) {
 		target, err := document.Resolve(ref, from.source)
 		if err == nil {
-			resolved := resolvedReference{value: target.Value, at: location{target.Source, target.Pointer}}
+			resolved := resolvedReference{value: target.Value, at: at(target)}
 			for _, hop := range target.Chain {
-				resolved.chain = append(resolved.chain, resolvedReference{value: hop.Value, at: location{hop.Source, hop.Pointer}})
+				resolved.chain = append(resolved.chain, resolvedReference{value: hop.Value, at: at(hop)})
 			}
 			return resolved, nil
 		}
