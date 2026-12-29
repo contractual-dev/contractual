@@ -101,6 +101,10 @@ func TestJSONSchemaPointerAndParameterName(t *testing.T) {
 	if !ok || got.Pointer != "/parameters/0/required" || got.Line != 2 {
 		t.Fatalf("bad parameter location: %+v", got)
 	}
+	const referenced = "parameters: [{$ref: '#/filter'}]\nfilter: {name: q, in: query, required: true}"
+	if got, ok := Locate("api.yaml", []byte(referenced), "/parameters/q"); !ok || got != (Location{"api.yaml", "/parameters/0", 1}) {
+		t.Fatalf("adding a parameter should point to its use: %+v", got)
+	}
 }
 
 func TestUnavailableSourceHasNoGuessedLocation(t *testing.T) {
@@ -110,6 +114,7 @@ func TestUnavailableSourceHasNoGuessedLocation(t *testing.T) {
 		{"api.yaml", "type: string\ntype: integer", "/type"},
 		{"api.yaml", "parameters: [{name: id, in: path}, {name: id, in: header}]", "/parameters/id"},
 		{"api.yaml", "parameters: [{name: id, in: path}, {$ref: '#/header'}]\nheader: {name: id, in: header}", "/parameters/id"},
+		{"api.yaml", "parameters: [{name: id, in: path}, {$ref: '#/unresolved'}]", "/parameters/id"},
 		{"api.yaml", "a: {$ref: '#/b'}\nb: {$ref: '#/a'}", "/a/type"},
 		{"api.yaml", "a: {$ref: other.yaml}", "/a/type"},
 		{"schema.json", "type: integer", "/type"},
