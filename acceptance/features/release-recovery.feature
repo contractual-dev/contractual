@@ -1,10 +1,10 @@
-@acceptance @cli @C21 @J4
+@acceptance
 Feature: Recover an older approval after an interrupted upload
   The CLI sees the same timeout in both cases. An independent reader can tell what Verdaccio stored.
   The retry has access only to Git, the registry and current credentials.
   Missing independent registry evidence leaves the case inconclusive.
 
-  @T1 @G7
+  @cli @C21 @J4 @T1 @G7
   Scenario: Orders times out before forwarding the request
     Given an independently prepared R1 approves multi-file Payments 3.0.0 and Orders 1.8.3 at registry A
     And both versions are absent, the group tag is valid and GitHub delivery is off
@@ -38,7 +38,7 @@ Feature: Recover an older approval after an interrupted upload
     When another fresh runner publishes R1 again
     Then it reads back and verifies both exact R1 versions successfully without attempting any upload
 
-  @T2 @C11 @C12
+  @cli @C21 @J4 @T2 @C11 @C12
   Scenario: Orders times out after acceptance but before the reply
     Given Payments 2.4.0 has a breaking change with major intent and Orders 1.8.2 has a documentation patch
     And the verified source PRs and full landed commits include an amendment to Payments
@@ -79,3 +79,12 @@ Feature: Recover an older approval after an interrupted upload
     Then R1 still identifies the exact applied proposal and each original PR and full landed commit
     When another fresh runner publishes R1 again
     Then it reads back and verifies both exact R1 versions successfully without attempting any upload
+
+  @observer
+  Scenario: Qualify the registry recorder independently of the publisher
+    Given the retry identity reads both seeded archives through the recorder
+    Then the retry evidence shows zero submissions and zero acceptances
+    But without both recorded reads the recorder cannot certify a clean retry
+    When Verdaccio rejects an additional Orders PUT with or without an archive
+    Then either rejected write disqualifies the retry despite zero acceptances
+    And the independently downloaded Orders archive is unchanged

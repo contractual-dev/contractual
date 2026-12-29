@@ -1,4 +1,14 @@
-import { test as base, commit, failure, git, invoke, state, success, type Lab } from './lab.js';
+import {
+  test as base,
+  commit,
+  failure,
+  git,
+  invoke,
+  state,
+  success,
+  type Attempt,
+  type Lab,
+} from './lab.js';
 import { Feature } from '../mapper/mapper.js';
 import { execFileSync } from 'node:child_process';
 import {
@@ -12,7 +22,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { expect } from '@playwright/test';
+import { expect, test as playwright } from '@playwright/test';
 import {
   absent,
   approved,
@@ -33,6 +43,7 @@ import {
   put,
   run,
   scoped,
+  seed,
   sha,
   snapshot,
   source,
@@ -128,6 +139,7 @@ async function publishFirstApproval(lab: Lab) {
   await lab.publish(lab.r1, lab.checkout, lab.publisher);
   lab.registry.before = undefined;
   lab.registry.after = undefined;
+  return lab.last;
 }
 
 async function interruptAfterVerifiedPayments(lab: Lab) {
@@ -224,7 +236,24 @@ async function cloneForRetry(lab: Lab) {
 
 async function retryFirstApproval(lab: Lab) {
   lab.before = state(lab.checkout, lab.remote);
-  await lab.publish(lab.r1, lab.checkout, lab.publisher);
+  return lab.publish(lab.r1, lab.checkout, lab.publisher);
+}
+
+// A refused write is still a submission, even if it lacks a decoded attachment.
+// A silent recorder cannot prove that a retry did nothing.
+function retryEvidence(hits: Hit[], actor: 'second' | 'publisher' = 'second') {
+  for (const { name, version } of requests) {
+    if (!hits.some((h) => h.actor === actor && h.forwarded && archiveRead(h, name, version)))
+      throw Error('Missing retry evidence for ' + name);
+  }
+  const submitted = writes(hits);
+  return { submitted: submitted.length, accepted: submitted.filter(accepted).length };
+}
+
+function requireReadOnlyRetry(hits: Hit[], actor: 'second' | 'publisher' = 'second') {
+  const evidence = retryEvidence(hits, actor);
+  if (evidence.submitted) throw Error('Unexpected registry submission during retry');
+  return evidence;
 }
 
 async function expectRegistryReadback(lab: Lab) {
@@ -237,7 +266,7 @@ async function expectRegistryReadback(lab: Lab) {
 async function expectVerifiedSuccess(lab: Lab) {
   verified(lab.last, lab.r1);
   expect((await independentlyVerify(lab, payments)).equals(lab.archive)).toBe(true);
-  await independentlyVerify(lab, orders);
+  return sha(await independentlyVerify(lab, orders));
 }
 
 async function expectRetryPreservedState(lab: Lab) {
@@ -260,7 +289,63 @@ async function repeatPublication(lab: Lab) {
 
 async function expectVerifiedRetry(lab: Lab) {
   verified(lab.last, lab.r1);
-  expect(uploads(lab.last.hits)).toHaveLength(0);
+  expect(requireReadOnlyRetry(lab.last.hits, 'publisher')).toEqual({ submitted: 0, accepted: 0 });
+}
+
+// Keep the witness outside every publisher home, checkout and npm cache.
+// Only allow-listed scalars leave the lab, never request bodies or credentials.
+function phase(attempt: Attempt) {
+  const counts = (name: string, version: string) => {
+    const sent = writes(attempt.hits).filter((h) => h.path.split('?')[0] === '/' + scoped(name));
+    return {
+      submitted: sent.length,
+      forwarded: sent.filter((h) => h.forwarded).length,
+      accepted: sent.filter(accepted).length,
+      repliesFinished: sent.filter((h) => h.replyFinished).length,
+      statuses: sent.map((h) => h.status ?? null),
+      archiveReads: attempt.hits.filter((h) => archiveRead(h, name, version)).length,
+    };
+  };
+  return {
+    exit: attempt.result.code,
+    payments: counts(payments, '3.0.0'),
+    orders: counts(orders, '1.8.3'),
+  };
+}
+
+async function retainEvidence(
+  lab: Lab,
+  first: Attempt,
+  retry: Attempt,
+  firstRead: string,
+  retryArchive: string
+) {
+  const cli = process.env.CONTRACTUAL_NATIVE_CLI!;
+  const build = execFileSync('go', ['version', '-m', cli], { encoding: 'utf8' });
+  const cliCommit = build.match(/vcs\.revision=([0-9a-f]{40})\b/)?.[1];
+  const modified = build.match(/vcs\.modified=(true|false)/)?.[1];
+  const timeout = (first.result.stdout + first.result.stderr).match(/timed? ?out|ETIMEDOUT/i)?.[0];
+  expect(timeout).toBeDefined();
+  const initial = phase(first);
+  expect(initial.orders.repliesFinished).toBe(0);
+  const id = playwright.info().tags.includes('@T1') ? 'T1' : 'T2';
+  const evidence = JSON.stringify({
+    id,
+    harnessCommit: git(import.meta.dirname, 'rev-parse', 'HEAD'),
+    harnessModified: git(import.meta.dirname, 'status', '--porcelain') !== '',
+    cliCommit: cliCommit ?? null,
+    cliModified: modified === undefined ? null : modified === 'true',
+    cliSha256: sha(readFileSync(cli)),
+    initial: { ...initial, timeout, readerOrders: firstRead },
+    retry: { ...phase(retry), readerOrders: retryArchive },
+    repeat: phase(lab.last),
+  });
+  lab.redacted(evidence);
+  await playwright.info().attach(id + '-registry.json', {
+    body: Buffer.from(evidence),
+    contentType: 'application/json',
+  });
+  console.log('Registry evidence ' + evidence);
 }
 
 Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario }) => {
@@ -285,7 +370,9 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
         'I arrange to interrupt the first Orders upload before forwarding the request',
         () => interruptOrderUpload(lab, 'before forwarding the request')
       );
-      await When('I run "contractual release publish" for R1', () => publishFirstApproval(lab));
+      const first = await When('I run "contractual release publish" for R1', () =>
+        publishFirstApproval(lab)
+      );
       await And('I interrupt Orders only after Payments has been uploaded and verified', () =>
         interruptAfterVerifiedPayments(lab)
       );
@@ -304,11 +391,12 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
           expect(hits.filter((h) => h.forwarded)).toHaveLength(0);
         }
       );
-      await And(
+      const firstRead = await And(
         'after the publisher exits an authorized reader verifies Payments and confirms Orders is absent with adequate access',
         async () => {
           lab.archive = await independentlyVerify(lab, payments);
           await absent(lab, orders, '1.8.3');
+          return 'absent';
         }
       );
       await And(
@@ -344,7 +432,9 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
           expect(git(lab.checkout, 'check-ignore', 'dist/package.json')).toBe('dist/package.json');
         }
       );
-      await When('I retry R1 by its explicit ID from that clone', () => retryFirstApproval(lab));
+      const retry = await When('I retry R1 by its explicit ID from that clone', () =>
+        retryFirstApproval(lab)
+      );
       await Then(
         'registry records show the retry checked Orders at A and confirmed absence before its single upload',
         async () => {
@@ -354,14 +444,14 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
       await And('the retry reads back both exact R1 versions from A', () =>
         expectRegistryReadback(lab)
       );
-      await And(
+      const retryArchive = await And(
         'the CLI reports success only after verifying the producer and approved content for each',
         () => expectVerifiedSuccess(lab)
       );
       await And(
         'the retry makes no Payments upload attempt and exactly one Orders upload attempt',
         async () => {
-          expect(uploads(lab.last.hits)).toHaveLength(1);
+          expect(retryEvidence(lab.last.hits)).toEqual({ submitted: 1, accepted: 1 });
           expect(orderWrites(lab.last.hits)).toHaveLength(1);
         }
       );
@@ -384,6 +474,7 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
         'it reads back and verifies both exact R1 versions successfully without attempting any upload',
         () => expectVerifiedRetry(lab)
       );
+      await retainEvidence(lab, first, retry, firstRead, retryArchive);
     }
   );
 
@@ -554,7 +645,9 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
         'I arrange to interrupt the first Orders upload after acceptance but before the reply',
         () => interruptOrderUpload(lab, 'after acceptance but before the reply')
       );
-      await When('I run "contractual release publish" for R1', () => publishFirstApproval(lab));
+      const first = await When('I run "contractual release publish" for R1', () =>
+        publishFirstApproval(lab)
+      );
       await And('I interrupt Orders only after Payments has been uploaded and verified', () =>
         interruptAfterVerifiedPayments(lab)
       );
@@ -573,12 +666,13 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
           expect(accepted(forwarded[0])).toBe(true);
         }
       );
-      await And(
+      const firstRead = await And(
         'after the publisher exits an authorized reader verifies Payments and downloads and verifies the exact Orders package',
         async () => {
           lab.archive = await independentlyVerify(lab, payments);
           lab.submitted = await independentlyVerify(lab, orders);
           expect(lab.submitted.equals(orderWrites(lab.last.hits)[0].upload!)).toBe(true);
+          return sha(lab.submitted);
         }
       );
       await And(
@@ -605,7 +699,9 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
       await And('the clone has a clean current tree', async () => {
         expect(git(lab.checkout, 'status', '--porcelain')).toBe('');
       });
-      await When('I retry R1 by its explicit ID from that clone', () => retryFirstApproval(lab));
+      const retry = await When('I retry R1 by its explicit ID from that clone', () =>
+        retryFirstApproval(lab)
+      );
       await Then(
         'registry records show the retry checked Orders at A and found the original R1 delivery',
         async () => {
@@ -616,14 +712,14 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
       await And('the retry reads back both exact R1 versions from A', () =>
         expectRegistryReadback(lab)
       );
-      await And(
+      const retryArchive = await And(
         'the CLI reports success only after verifying the producer and approved content for each',
         () => expectVerifiedSuccess(lab)
       );
       await And(
         'the retry makes no upload attempt for either package, including rejected attempts',
         async () => {
-          expect(uploads(lab.last.hits)).toHaveLength(0);
+          expect(requireReadOnlyRetry(lab.last.hits)).toEqual({ submitted: 0, accepted: 0 });
         }
       );
       await And('the registry accepts no Orders uploads during the retry', async () => {
@@ -670,6 +766,91 @@ Feature(base, 'acceptance/features/release-recovery.feature', ({ test, Scenario 
         'it reads back and verifies both exact R1 versions successfully without attempting any upload',
         () => expectVerifiedRetry(lab)
       );
+      await retainEvidence(lab, first, retry, firstRead, retryArchive);
+    }
+  );
+
+  test(
+    ...Scenario('Qualify the registry recorder independently of the publisher'),
+    async ({ Given, When, Then, And, But, lab }) => {
+      const reads = await Given(
+        'the retry identity reads both seeded archives through the recorder',
+        async () => {
+          await lab.start();
+          await seed(lab.registry, '3.0.0', payments);
+          lab.archive = await seed(lab.registry, '1.8.3', orders);
+          const start = lab.requests.length;
+          for (const path of [
+            '@acme/payments-api/-/payments-api-3.0.0.tgz',
+            '@acme/orders-api/-/orders-api-1.8.3.tgz',
+          ]) {
+            const response = await fetch(lab.registry.url + path, {
+              headers: { authorization: lab.registry.auth.get('second')! },
+              redirect: 'error',
+            });
+            expect(response.status).toBe(200);
+            await response.arrayBuffer();
+          }
+          return lab.requests.slice(start);
+        }
+      );
+      await Then('the retry evidence shows zero submissions and zero acceptances', () => {
+        expect(reads).toHaveLength(2);
+        expect(requireReadOnlyRetry(reads)).toEqual({ submitted: 0, accepted: 0 });
+      });
+      await But('without both recorded reads the recorder cannot certify a clean retry', () => {
+        const readerOnly = reads.map((hit) => ({ ...hit, actor: 'reader' as const }));
+        for (const partial of [[], reads.slice(0, 1), reads.slice(1), readerOnly]) {
+          expect.soft(() => requireReadOnlyRetry(partial)).toThrow(/missing retry evidence/i);
+        }
+      });
+      const denied = await When(
+        'Verdaccio rejects an additional Orders PUT with or without an archive',
+        async () => {
+          const start = lab.requests.length;
+          for (const attached of [false, true]) {
+            const response = await fetch(lab.registry.url + '@acme%2forders-api', {
+              method: 'PUT',
+              headers: {
+                authorization: lab.registry.auth.get('denied')!,
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify({
+                name: scoped(orders),
+                versions: { '1.8.3': { name: scoped(orders), version: '1.8.3' } },
+                'dist-tags': { latest: '1.8.3' },
+                _attachments: attached
+                  ? { 'orders-api-1.8.3.tgz': { data: lab.archive.toString('base64') } }
+                  : undefined,
+              }),
+              redirect: 'error',
+            });
+            await response.arrayBuffer();
+            expect(response.status).toBe(403);
+          }
+          return lab.requests.slice(start);
+        }
+      );
+      await Then('either rejected write disqualifies the retry despite zero acceptances', () => {
+        expect(denied.map((h) => Boolean(h.upload))).toEqual([false, true]);
+        for (const hit of denied) {
+          expect(hit).toMatchObject({
+            method: 'PUT',
+            path: '/@acme/orders-api',
+            forwarded: true,
+            status: 403,
+          });
+          const challenged = [...reads, hit];
+          expect.soft(retryEvidence(challenged)).toEqual({ submitted: 1, accepted: 0 });
+          expect
+            .soft(() => requireReadOnlyRetry(challenged))
+            .toThrow(/unexpected registry submission/i);
+        }
+      });
+      await And('the independently downloaded Orders archive is unchanged', async () => {
+        const current = await download(lab.registry, orders, '1.8.3');
+        expect(sha(current.bytes)).toBe(sha(lab.archive));
+      });
     }
   );
 });
