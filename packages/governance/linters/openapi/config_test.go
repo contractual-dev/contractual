@@ -134,6 +134,41 @@ func TestUnsupportedConfigFailsExplicitly(t *testing.T) {
 	}
 }
 
+func TestWorkspaceReferencePreservesEmptyKeys(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "redocly.yaml"), "rules: {no-duplicated-enum-values: warn}\n")
+	writeTestFile(t, filepath.Join(dir, "external.json"), `{
+		"": {"type":"string","enum":["empty","empty"]},
+		"definitions": {
+			"": {"child":{"type":"string","enum":["target","target"]}},
+			"child":{"type":"string","enum":["sibling","sibling"]}
+		}
+	}`)
+	for _, tc := range []struct{ fragment, value string }{
+		{"/definitions//child", "target"},
+		{"/definitions/child", "sibling"},
+		{"/", "empty"},
+	} {
+		spec := filepath.Join(dir, "openapi.yaml")
+		writeTestFile(t, spec, `openapi: 3.1.0
+info: {title: Payments, version: 1.0.0}
+paths: {}
+components:
+  schemas:
+    Payment: {$ref: './external.json#`+tc.fragment+`'}
+`)
+		result, err := LintWorkspace(dir, spec)
+		if err != nil || len(result.Errors) != 0 || len(result.Warnings) != 1 {
+			t.Errorf("fragment %q: %+v, %v", tc.fragment, result, err)
+			continue
+		}
+		warning := result.Warnings[0]
+		if warning.Source != "external.json" || warning.Path != tc.fragment+"/enum/1" || !strings.Contains(warning.Message, "'"+tc.value+"'") {
+			t.Errorf("fragment %q: wrong diagnostic %+v", tc.fragment, warning)
+		}
+	}
+}
+
 func TestReferenceDiagnostics(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeTestFile(t, "redocly.yaml", "rules: {no-unresolved-refs: error, no-unused-components: warn}\n")
