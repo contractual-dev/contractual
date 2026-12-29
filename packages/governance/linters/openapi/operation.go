@@ -19,7 +19,11 @@ func (e *engine) operation(v *visit) {
 	id := str(o.Get("operationId"))
 	if id != "" {
 		if e.operationIDs[id] {
-			e.report("operation-operationId-unique", v.at.child(id), "Every operation must have a unique `operationId`.")
+			key := id // Legacy Redocly reports use the duplicated value as the key.
+			if e.workspaceDir != "" {
+				key = "operationId"
+			}
+			e.report("operation-operationId-unique", v.at.child(key), "Every operation must have a unique `operationId`.")
 		}
 		e.operationIDs[id] = true
 	}

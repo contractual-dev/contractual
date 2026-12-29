@@ -49,6 +49,7 @@ func LintWorkspace(dir, specPath string) (types.LintResult, error) {
 		return types.LintResult{}, err
 	}
 	conf.layers = layers
+	conf.workspaceDir = dir
 	conf.resolverOptions = bundle.ConfigResolverOptions(layers)
 	conf.resolverOptions.HTTPClient = client
 	return lintConfigured(specPath, conf, nil)
@@ -70,8 +71,12 @@ func lintConfigured(specPath string, conf *config, err error) (types.LintResult,
 			return result, nil
 		}
 	}
+	root := "/"
+	if conf != nil && conf.workspaceDir != "" {
+		root = ""
+	}
 	result.Errors = append(result.Errors, types.LintIssue{
-		Path: "/", Rule: types.Some("parse-error"), Severity: types.LintSeverityError, Message: err.Error(),
+		Path: root, Rule: types.Some("parse-error"), Severity: types.LintSeverityError, Message: err.Error(),
 	})
 	return result, nil
 }
@@ -109,7 +114,7 @@ func lintFile(path string, conf *config) ([]types.LintIssue, error) {
 	if err := validateSettings(draft, rules); err != nil {
 		return nil, err
 	}
-	return lintDocument(document.Root, location{document.Source, "#/"}, draft, rules, documentResolver(document), conf.resolverOptions.DoNotResolveExamples)
+	return lintDocument(document, draft, rules, conf.resolverOptions.DoNotResolveExamples, conf.workspaceDir)
 }
 
 func documentResolver(document *bundle.Document) referenceResolver {

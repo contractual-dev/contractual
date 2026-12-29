@@ -34,6 +34,7 @@ func loadPresets() map[string]map[string]map[string]any {
 }
 
 type config struct {
+	workspaceDir    string
 	global          settings
 	versions        map[string]settings
 	resolverOptions bundle.Options

@@ -73,6 +73,8 @@ const (
 
 // LintIssue is a diagnostic at a JSON Pointer or line:column location.
 type LintIssue struct {
+	// Source overrides the entrypoint for a workspace diagnostic in a referenced file.
+	Source   string           `json:"-"`
 	Path     string           `json:"path"`
 	Message  string           `json:"message"`
 	Rule     Optional[string] `json:"rule,omitzero"`
