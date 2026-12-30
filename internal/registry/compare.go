@@ -14,13 +14,14 @@ import (
 )
 
 type Finding struct {
-	Message        string `json:"message"`
-	Method         string `json:"method,omitempty"`
-	Path           string `json:"path"`
-	Pointer        string `json:"pointer"`
-	Change         string `json:"change"`
-	Classification string `json:"classification"`
-	Code           string `json:"code"`
+	Evidence       *openapi.RequirementEvidence `json:"evidence,omitempty"`
+	Message        string                       `json:"message"`
+	Method         string                       `json:"method,omitempty"`
+	Path           string                       `json:"path"`
+	Pointer        string                       `json:"pointer"`
+	Change         string                       `json:"change"`
+	Classification string                       `json:"classification"`
+	Code           string                       `json:"code"`
 }
 
 type Comparison struct {
@@ -101,7 +102,16 @@ func CompareDocuments(kind string, left, right any) Comparison {
 		} else if strings.HasSuffix(change.Category, "-removed") {
 			f.Change, doc = "removed", before
 		}
-		out.Findings = append(out.Findings, operations(doc, f)...)
+		rows := operations(doc, f)
+		if kind == "openapi" {
+			if evidence := openapi.ExplainRequirement(before, after, change); evidence != nil {
+				for i := range rows {
+					rows[i].Evidence = evidence
+					rows[i].Message = evidence.Message(rows[i].Method + " " + rows[i].Path)
+				}
+			}
+		}
+		out.Findings = append(out.Findings, rows...)
 	}
 	return out
 }
