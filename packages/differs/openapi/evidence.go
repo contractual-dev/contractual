@@ -57,6 +57,15 @@ func ExplainRequirement(before, after *core.Object, change types.Change) *Requir
 		return nil
 	}
 	evidence := &RequirementEvidence{Level: "detected", Direction: "response", Property: field, StatusCode: path[5], MediaType: media}
+	// A schema can change even when HTTP forbids a response body (RFC 9110
+	// §§ 6.4.1 and 15.3.6). Report the edit without claiming a payload.
+	if path[3] == "head" || strings.HasPrefix(evidence.StatusCode, "1") {
+		return evidence
+	}
+	switch evidence.StatusCode {
+	case "204", "205", "304":
+		return evidence
+	}
 	schema := func(doc *core.Object) *core.Object {
 		version, _ := doc.Get("openapi").(string)
 		if !strings.HasPrefix(version, "3.1.") || doc.Has("jsonSchemaDialect") && !supportedDialect(doc.Get("jsonSchemaDialect")) {
