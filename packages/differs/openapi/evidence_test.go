@@ -4,12 +4,51 @@ package openapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/contractual-dev/contractual/packages/types"
 	validator "github.com/santhosh-tekuri/jsonschema/v6"
 )
+
+func TestResponseEvidenceRespectsHTTPContentSemantics(t *testing.T) {
+	for _, tc := range []struct{ method, status, level string }{
+		{"head", "200", "detected"},
+		{"post", "100", "detected"},
+		{"post", "103", "detected"},
+		{"get", "199", "detected"},
+		{"post", "204", "detected"},
+		{"post", "205", "detected"},
+		{"get", "304", "detected"},
+		{"get", "200", "demonstrated"},
+		{"post", "201", "demonstrated"},
+		{"get", "400", "demonstrated"},
+	} {
+		t.Run(tc.method+"/"+tc.status, func(t *testing.T) {
+			doc := fmt.Sprintf(`{"openapi":"3.1.0","info":{"title":"Orders","version":"1.0.0"},
+				"paths":{"/orders":{"%s":{"responses":{"%s":{"description":"Orders",
+				"content":{"application/json":{"schema":{"type":"object","required":["id","items"],
+				"properties":{"id":{"type":"string"},"items":{"type":"array"}}}}}}}}}}}`, tc.method, tc.status)
+			before := mustObject(t, parse(t, []byte(doc)))
+			after := mustObject(t, parse(t, []byte(strings.Replace(doc, `["id","items"]`, `["id"]`, 1))))
+			result := DiffOpenAPIObjects(before, after)
+			if len(result.Changes) != 1 || result.Summary.Breaking != 1 || result.SuggestedBump != "major" {
+				t.Fatalf("unexpected compatibility verdict: %+v", result)
+			}
+			got := ExplainRequirement(before, after, result.Changes[0])
+			if got == nil || got.Level != tc.level || got.Property != "items" || got.StatusCode != tc.status {
+				t.Fatalf("expected %s evidence, got %+v", tc.level, got)
+			}
+			if tc.level == "detected" && (got.Example != nil || strings.Contains(got.Message("operation"), "can now return")) {
+				t.Fatalf("claimed a response body: %+v", got)
+			}
+			if tc.level == "demonstrated" && got.Example["id"] != "example" {
+				t.Fatalf("missing response example: %+v", got)
+			}
+		})
+	}
+}
 
 func TestResponseEvidence(t *testing.T) {
 	const base = `{"type":"object","required":["id","items"],"properties":{"id":{"type":"string","example":"customer data"},"items":{"type":"array","items":{"type":"string"}}}}`
