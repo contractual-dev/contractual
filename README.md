@@ -169,6 +169,23 @@ The workspace now reports **2.0.0**, the comparison against the latest approval 
 contractual contract context orders-api --commit "$approved" --file orders.openapi.yaml --format json
 ```
 
+### Read an approved file after later edits
+
+Use a trusted full commit ID from the release branch and a full clone with
+`origin` configured. To save the last approval of one contract as of that
+commit, even when subsequent commits edited its source, run
+
+```sh
+contractual contract approved orders-api --commit "$approved" > orders-approved.yaml
+```
+
+The CLI searches first-parent history for this contract and verifies the
+reviewed payload including its referenced files. Only the original entrypoint
+bytes go to stdout. External files are separate. Missing approval, shallow
+history or a digest mismatch produces a nonzero exit and diagnostics on stderr.
+Check the exit status before consuming the file. Shell redirection truncates
+an existing destination before the CLI starts.
+
 ## GitHub Actions
 
 The [check and release workflows](https://contractual.dev/github-action/setup/) separate the schema change from the release decision. These screenshots show an earlier version of the Action in the public Petstore repository.

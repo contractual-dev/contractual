@@ -99,6 +99,7 @@ Workspace commands:
   project status            Inspect contracts and service references
   contract list             List registered contracts
   contract lint [name]      Validate one contract or all contracts
+  contract approved <name>  Write the last approved entrypoint at a Git commit to stdout
   contract diff <name>      Compare a contract with its latest approval
   contract breaking <name>  Fail if the comparison detects breaking changes
   changeset add             Record a requested bump and explanation
@@ -174,6 +175,15 @@ Options:
   --since <revision>  Local branch, tag, full commit SHA or release ID
   --format <format>   Output format: text or json (default: "text")
   -h, --help          display help for command
+`,
+	"contract approved": `Usage: contractual contract approved <name> --commit <sha>
+
+Write the exact entrypoint bytes from the latest approval of this contract
+on the supplied commit's first-parent history. Verify the full payload first.
+
+Options:
+  --commit <sha>     Required full trusted Git commit ID (fetch-depth: 0)
+  -h, --help         display help for command
 `,
 	"contract context": `Usage: contractual contract context [options] <name>
 
