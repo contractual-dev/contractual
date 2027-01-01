@@ -225,7 +225,33 @@ func formula(row release, beta bool) string {
     (testpath/"order.schema.json").write <<~JSON
       {"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}
     JSON
-    system bin/"contractual", "project", "init", "--path", "order.schema.json", "--name", "orders", "--yes", "--initial-version", "1.0.0"
+`)
+	// The first native beta predates the project and contract commands.
+	// The same archive can back either formula, so select by release, not channel.
+	if row.Version == "0.2.0-beta.0" {
+		output.WriteString(snapshotSmokeTest)
+	} else {
+		output.WriteString(workspaceSmokeTest)
+	}
+	output.WriteString("  end\nend\n")
+	return output.String()
+}
+
+const snapshotSmokeTest = `    system bin/"contractual", "init", "--yes", "--initial-version", "1.0.0"
+    assert_path_exists testpath/"contractual.yaml"
+    system bin/"contractual", "lint"
+    assert_match "no changes", shell_output("#{bin}/contractual diff")
+    File.write(testpath/"order.schema.json", <<~JSON)
+      {"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}
+    JSON
+    shell_output("#{bin}/contractual breaking", 1)
+    system bin/"contractual", "changeset"
+    assert_match "2.0.0", shell_output("#{bin}/contractual version --yes --json")
+    assert_match "2.0.0", (testpath/".contractual/versions.json").read
+    assert_match "no changes", shell_output("#{bin}/contractual diff")
+`
+
+const workspaceSmokeTest = `    system bin/"contractual", "project", "init", "--path", "order.schema.json", "--name", "orders", "--yes", "--initial-version", "1.0.0"
     assert_path_exists testpath/"contractual.yaml"
     assert_match "1.0.0", (testpath/".contractual/contracts/orders/version.json").read
     assert_match "orders: initial", (testpath/".contractual/changesets/initial-orders.md").read
@@ -239,11 +265,7 @@ func formula(row release, beta bool) string {
     JSON
     assert_match "major", shell_output("#{bin}/contractual contract diff orders --since main")
     shell_output("#{bin}/contractual contract breaking orders --since main", 1)
-  end
-end
-`)
-	return output.String()
-}
+`
 
 func render(m manifest, output string) error {
 	if err := os.MkdirAll(filepath.Join(output, "Formula"), 0o755); err != nil {
