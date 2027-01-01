@@ -77,7 +77,7 @@ func CompareDocuments(kind string, left, right any) Comparison {
 	if kind == "openapi" {
 		before, _ = core.AsObject(left)
 		after, _ = core.AsObject(right)
-		if before == nil || after == nil {
+		if before == nil || after == nil || !artifacts.SameRecursiveTargets(before, after) {
 			return Comparison{Reason: "unknown-analysis"}
 		}
 		result = openapi.DiffOpenAPIObjects(before, after)
