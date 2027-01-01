@@ -76,6 +76,8 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
+      - name: Prepare isolated registries
+        run: docker pull verdaccio/verdaccio@sha256:7b067a47ae51fb9dff3dcdce60ec0a2cbd7650c208cb4b9f6d37cb1b09b39d43
       - name: Run unit and acceptance tests against the native CLI
         shell: bash
         run: |
