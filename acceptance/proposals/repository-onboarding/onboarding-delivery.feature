@@ -31,13 +31,24 @@ Feature: Opt into delivery without granting publication during setup
 
     @OB54 @cli
     Scenario: Use the producer's trusted tag step
-      Given the producer requires a tag and an authorized maintainer enables release attachments
-      And the package and repository audiences match
+      Given the producer enables "release.tag" and "release.github"
+      And the maintainer opts into release attachments and explicitly confirms the shared audience
       When I inspect the proposed workflow
       Then the plan identifies who supplies the lightweight group tag at the exact approval SHA
       And the release job requires an existing matching tag and package read access
       But no Contractual Action is described as creating or moving that tag
       And the plan does not depend on a second workflow firing from a token-created tag
+
+  Rule: A lost registry response requires independent observation
+
+    @OB69 @policy
+    Scenario: Count writes when the first package was stored but its response was lost
+      Given a controlled registry records every upload attempt and every accepted write
+      And it stores Orders, drops that response and leaves OrderCreated absent
+      When the operator retries the same approval
+      Then the registry records a readback of Orders before accepting it as complete
+      And the retry attempts zero uploads for Orders and one upload for OrderCreated
+      And the resulting receipts identify both approved versions and their verified bytes
 
   Rule: Qualify delivery separately using authorized test infrastructure
 
@@ -54,11 +65,11 @@ Feature: Opt into delivery without granting publication during setup
       But no upload is attempted for the ungranted package
 
     @OB56 @hosted
-    Scenario: Recover an interrupted delivery without a second upload
-      Given the approved Orders and OrderCreated versions have valid publication authority
-      And the registry stores Orders but its response is lost
-      And OrderCreated remains absent after the interruption
-      When an operator retries the original approval SHA and release ID from the default branch
+    Scenario: Recover a hosted interruption after the first verified package
+      Given two existing packages have new approved versions and a matching protected group tag
+      And the first attempt stops after verifying Orders while OrderCreated is still absent
+      And the test records attempted uploads separately from the resulting package versions
+      When an operator retries the original approval SHA, release ID and group tag from the default branch
       Then delivery verifies the existing Orders bytes without another upload attempt
       And it uploads and verifies only OrderCreated
       When the operator repeats the same successful delivery

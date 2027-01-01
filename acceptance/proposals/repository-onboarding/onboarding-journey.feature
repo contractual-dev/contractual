@@ -73,11 +73,13 @@ Feature: Take a repository from application code to a verified first review
     @OB63 @hosted
     Scenario: Optional release feedback reflects only verified delivery
       Given a merged approval has its matching trusted lightweight group tag
-      And the authorized audience includes readers of the producer repository
+      And the approval enables "release.tag" and "release.github"
+      And the owner has confirmed that repository readers may see the package information
+      And the source PR has an accessible bot-owned review comment
       And release, attachments and source notifications were each selected
       When a package is verified but the attachment readback fails
       Then package delivery is shown separately from the failed release step
       But no notification advertises an unverified download
       When the same approval is retried and the attachment bytes are verified
       Then the release contains the approved changelog and exactly one matching archive
-      And the source PR links the verified delivery without a duplicate comment
+      And the existing source comment reports verified package delivery without a second comment

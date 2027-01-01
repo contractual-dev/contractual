@@ -27,24 +27,25 @@ Feature: Find the contracts a repository owns
       And no service relationship is written
 
     @OB02
-    Scenario Outline: Explain empty discovery when the checkout contains <evidence>
-      Given native discovery reports no new candidates
-      And the checkout contains <evidence>
+    Scenario Outline: Explain why there is nothing to register when the checkout contains <evidence>
+      Given the checkout contains <evidence>
+      And the skill finds no new entrypoint to propose
       When I review the inventory
       Then I see <result>
       But no registration or workflow is created
 
       Examples:
-        | evidence                                   | result                                         |
-        | no project and no producer evidence        | no contract found and an option to give a path |
-        | a workspace with registered Orders         | Orders already tracked and its current status  |
-        | a script exporting OpenAPI to ignored dist | an exporter to review and its ignored output   |
-        | only a client generated from another API   | a possible consumer with no local producer     |
-        | a legacy snapshot configuration            | a separate migration decision                  |
+        | evidence                                   | result                                              |
+        | no project and no producer evidence        | no contract found and an option to give a path      |
+        | a workspace with registered Orders         | Orders already tracked and its current status       |
+        | a script exporting OpenAPI to ignored dist | an exporter to review and its ignored output        |
+        | only a client generated from another API   | a possible consumer with no local producer          |
+        | a legacy snapshot configuration            | a legacy configuration error and a migration choice |
 
     @OB03
     Scenario: A nonstandard filename and a broken reference can be investigated separately
       Given an API exporter names "specs/orders.json" as its output
+      And Git tracks that valid document and its local references
       And "payments.openapi.yaml" refers to a missing "Currency.yaml"
       When I confirm the Orders path for explicit validation
       Then the inventory offers Orders after validating its document and local references

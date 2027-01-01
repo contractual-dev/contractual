@@ -48,6 +48,7 @@ Feature: Prove what a newly onboarded repository can do
     @OB47 @hosted
     Scenario: Verify the first real change through the same caller
       Given the maintainer merged the approved Orders proposal with both parents intact
+      And both the approval and PR base require "items" in the 201 response to POST /orders
       And the team enabled same-repository comments
       When a PR removes "items" from the required 201 response fields of POST /orders
       Then the check fails for compatibility and missing version intent
@@ -59,7 +60,8 @@ Feature: Prove what a newly onboarded repository can do
 
     @OB48 @hosted
     Scenario Outline: Check <change> with <feedback>
-      Given the strict review encounters <change>
+      Given the approval and PR base both require "items" in the Orders response
+      And the strict review encounters <change>
       When review runs with <feedback>
       Then the required check reports <verdict>
       And the pull request receives <comments>
@@ -74,7 +76,8 @@ Feature: Prove what a newly onboarded repository can do
     @OB49 @hosted
     Scenario: Advisory mode keeps change intent enforceable
       Given the maintainer chose advisory handling of new breaks
-      When a breaking edit has no changeset
+      And the approval and PR base both require "items" in the Orders response
+      When the PR makes "items" optional without a changeset
       Then the check fails for missing intent
       When the correct major changeset is added and the comparison is complete
       Then the PR break remains visible without failing the check solely for compatibility

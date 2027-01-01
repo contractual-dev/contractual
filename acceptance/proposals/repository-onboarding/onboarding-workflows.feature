@@ -35,7 +35,7 @@ Feature: Generate the GitHub workflows the repository needs
 
     Background:
       Given the selected release and its nested actions support the requested workflow interfaces
-      And the producer's default and release branches are both "trunk"
+      And the producer's default branch is "trunk"
 
     @OB31
     Scenario Outline: Generate callers for <level>
@@ -71,7 +71,8 @@ Feature: Generate the GitHub workflows the repository needs
 
     @OB34
     Scenario: Respect a nonstandard default branch
-      Given I opted into version proposals and tagless publication
+      Given the producer releases from "trunk"
+      And I opted into version proposals and tagless publication
       When I inspect the caller triggers
       Then proposals can start from a trusted push to "trunk" or a manual run there
       And publication selects an approved merge or an explicit recovery of that approval

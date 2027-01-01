@@ -52,7 +52,8 @@ Feature: Check that generated contracts match the code under review
 
     @OB42
     Scenario: Regeneration faithfully reproduces a breaking change
-      Given the tracked Orders response and the regenerated output both make "items" optional
+      Given the latest approval and PR base require "items" in the 201 response to POST /orders
+      And the tracked Orders response and the regenerated output both make "items" optional
       And a major changeset covers the edit
       When I run freshness, lint and strict review
       Then freshness passes

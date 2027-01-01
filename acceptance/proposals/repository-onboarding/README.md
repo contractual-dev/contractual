@@ -24,7 +24,7 @@ Reviewed [CLI next at e443f89](https://github.com/contractual-dev/contractual/tr
 | --- | --- | --- |
 | [Discovery](../../../packages/cli/commands/init.go) and [registration](../../../packages/cli/commands/setup.go) | Preview common filenames, validate explicit paths and local references, select sources interactively or with flags, record versions and opt into npm per contract. | Reconcile discovery with existing status, service boundaries, exporters and CI. An empty candidate list can mean every source is already registered. |
 | [Onboarding skill](../../../skills/contractual-onboarding/SKILL.md) | Inspect before writing, preserve work, distinguish declared consumers from inferences, register in place and retrieve committed context. | Guide the interview, assess generation options, obtain approval for a specific trial, show the complete diff and hand off evidence. |
-| [Git source checks](../../../packages/cli/setup_git_test.go) | Reject ignored, untracked sources and references that a fresh checkout would miss. | Route generated documents into a tracked set, validate the complete output and detect stale artifacts when only application code changed. |
+| [Git source checks](../../../packages/cli/setup_git_test.go) | Reject untracked sources and references ignored by Git that a fresh checkout would miss. | Route generated documents into a tracked set, validate the complete output and detect stale artifacts when only application code changed. |
 | [Initial approval](../../features/first-approval.feature) and [committed context](../../features/contract-context.feature) | Registration records intent. Approval establishes the first version. Committed context can be retrieved by revision and digest. | Connect those separate steps to a reproducible first review. Distinguish an inspected revision from an approved one. |
 | [Workspace Actions](https://github.com/contractual-dev/action/blob/35fd0c6d87626a7671a61e9a50fcf4c9ec8516c1/README.md#workspace-lifecycle-on-this-branch) | The branch preview has Setup, Review, Proposal, Publish and Finalize. | Render a caller for each selected workflow and report missing release capabilities or repository prerequisites before activation. |
 
@@ -59,16 +59,17 @@ Follow the [accepted Action architecture](https://github.com/contractual-dev/act
 | [Workflows](onboarding-workflows.feature) | Which callers, events and permissions are required? | 24 |
 | [Freshness](onboarding-freshness.feature) | Will a code-only change be caught even if the schema was never updated? | 9 |
 | [Handoff](onboarding-handoff.feature) | Is the first approval and subsequent review verifiable? | 11 |
-| [Delivery](onboarding-delivery.feature) | Can we prove opt-in delivery, recovery and independent consumer access? | 12 |
+| [Delivery](onboarding-delivery.feature) | Can we prove opt-in delivery, recovery and independent consumer access? | 13 |
 
 ## How to verify implementation later
 
-The nine files contain **68 scenarios and outlines, expanding to 110 cases**. The 15 cases tagged `@hosted` require separate authorization and a real test repository. The remaining cases describe local or controlled fixture checks. These counts measure proposed coverage.
+The nine files contain **69 scenarios and outlines, expanding to 111 cases**. The 15 cases tagged `@hosted` require separate authorization and a real test repository. The remaining cases describe local or controlled fixture checks. These counts measure proposed coverage.
 
 Start with OB59 and its discovery, interview, generation and apply rules. Then prove OB60 and OB61 with a monorepo and rendered callers. Qualify OB62 and OB63 only when compatible releases are available.
 
 - For `@agent`, evaluate the questions, evidence, decisions and effects against a prepared repository. Allow different wording. Capture the paths inspected, executed commands and proposed diff.
 - For `@cli` and `@workflow`, use real temporary Git checkouts, compare files and refs, run the export in isolation and check caller syntax, effective permissions and supported inputs. A rendered YAML file alone cannot prove a hosted result.
+- For `@policy`, drop a registry response in a controlled fixture and observe upload attempts. Use a separate hosted interruption after the first verified package. Never infer attempted writes from the final package count.
 - For `@hosted`, retain commit and run IDs, checks, PR links, package receipts and access restoration evidence. Count attempted writes as well as resulting objects. A green local suite cannot prove GitHub authorization.
 
 The [acceptance mapper](../../mapper/README.md) requires a matching Playwright inventory. Keep proposals here until each feature can move to [active features](../../features) with its executable bindings. Keep hosted evidence separately identified. Do not use skips or integration tags to make an unimplemented scenario appear covered.

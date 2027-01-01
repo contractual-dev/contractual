@@ -114,7 +114,7 @@ Feature: Connect application code to the schema a team reviews
     Scenario: Use a reviewed serialization boundary for a JSON Schema event
       Given the producer uses a validator for an internal order and another for the outbound event
       And the outbound event serializes the order date as a string
-      When I confirm the outbound event and inspect the proposed export
+      When I confirm the outbound event and authorize an isolated trial of its proposed export
       Then the trial validates a serialized OrderCreated sample with a string date
       And rejects a sample missing the required order identifier
       But no internal-only fields are added to the public event
