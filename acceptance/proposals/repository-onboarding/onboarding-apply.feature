@@ -10,8 +10,8 @@ Feature: Apply a reviewed repository setup without damaging existing work
 
     @OB22
     Scenario: Cancel at the final preview
-      Given I selected a new event, a generation change and a review workflow
-      When I decline the final preview
+      Given I selected a new event with a tracked export and a review workflow
+      When I decline the final preview in "contractual project init"
       Then file contents, modes, untracked files, staged changes and Git refs match the original checkout
       And no workflow, PR, tag, package grant or registry write has been requested
 
@@ -30,16 +30,17 @@ Feature: Apply a reviewed repository setup without damaging existing work
         | the existing CI workflow      |
         | the exporter command          |
         | the checked out Git revision  |
+        | the resolved workflow release |
 
     @OB24
     Scenario: Apply only the approved additions and edits
       Given the plan adds Orders, a generated event and one review caller
-      And it edits only an existing export script with my agreement
+      And I have already reviewed and made a separate change to the export script
       When I apply the reviewed plan
       Then the changed paths and file contents match the preview
-      And the original staging area and application lockfile remain intact
+      And the original staging area, export script edits and application lockfile remain intact
       And each registered source has one starting version and one initial changeset
-      But the result is an uncommitted diff with no remote operations
+      But the result is an uncommitted diff with no remote writes
 
     @OB25
     Scenario: Recover from an interrupted setup

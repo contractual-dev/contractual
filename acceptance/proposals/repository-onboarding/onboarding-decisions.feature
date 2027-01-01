@@ -54,9 +54,9 @@ Feature: Choose how the team wants to manage each contract
   Rule: A plan is reviewable without granting permission to act
 
     @OB12
-    Scenario: The same answers produce the same plan
+    Scenario: Guided init and the skill produce the same plan
       Given the repository, tool versions and available workflow interfaces are fixed
-      And I confirm these choices in the interview
+      And I confirm these choices interactively in "contractual project init"
         | choice           | value               |
         | contract         | orders-api          |
         | entrypoint       | orders.openapi.yaml |
@@ -64,7 +64,7 @@ Feature: Choose how the team wants to manage each contract
         | provider         | orders              |
         | workflow         | strict review only  |
         | PR comment       | off                 |
-      When a teammate previews the same choices without a terminal
+      When the skill supplies the same choices to "contractual project init --plan choices.json --dry-run --format json"
       Then the normalized file changes, commands, permissions and blockers agree
       And the machine-readable preview identifies additions, edits, preserved files and required checks
       But neither preview changes the checkout or calls a GitHub writer

@@ -10,9 +10,12 @@ Feature: Prove what a newly onboarded repository can do
       Given the maintainer committed the reviewed setup and selected sources
       When I clone that commit without generated caches or untracked files
       Then project status lists the selected names, versions, providers and declared consumers
+      When I run "contractual project verify --format json"
+      Then the tracked sources and references pass local verification
       And lint can read every local reference before generation runs
       And context at that commit returns the same payload digest as the original checkout
-      And rerunning the approved exporter leaves no output drift
+      When I separately rerun the approved exporter in isolation
+      Then the generated files match the tracked set without drift
       But the handoff does not claim GitHub checks passed or a version was approved
 
     @OB45 @agent

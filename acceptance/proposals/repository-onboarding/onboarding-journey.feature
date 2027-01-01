@@ -18,9 +18,13 @@ Feature: Take a repository from application code to a verified first review
       And I am asked to confirm the API boundary, output path and starting version
       But I am not asked to select a GitHub organization or change package access
       When I authorize the isolated export and choose "orders-api" at "1.0.0"
-      Then the preview shows the exact build edit, tracked document and registration files
+      Then I see the exact producer edit and the document from the isolated trial
       And I can inspect POST /orders and its required response fields before applying
-      When I apply the reviewed setup and commit the files myself
+      When I accept the producer edit and track the validated document and its references
+      Then the skill previews the registration with "contractual project init --plan choices.json --dry-run --format json"
+      And I see the existing source path, initial version and changeset without any workflow
+      When I approve the preview and the skill applies it through "contractual project init"
+      And I commit the reviewed files myself
       Then a clean clone can lint Orders and reproduce its document with the approved command
       And my existing tests still run
       But the handoff marks version approval as pending
@@ -31,7 +35,8 @@ Feature: Take a repository from application code to a verified first review
       And the repository also contains a code-first event producer and a Checkout client
       When the agent asks which event is public and which consumers are confirmed
       And I select OrderCreated and confirm Checkout only for that event
-      Then the proposed setup reuses the existing API check
+      Then the skill previews the additions through "contractual project init" in the existing workspace
+      And the proposed setup reuses the existing API check
       And it shows the event's exporter, freshness check and initial version separately
       But it leaves the API source, previously approved version and existing declarations unchanged
       When I apply the reviewed additions
@@ -42,7 +47,7 @@ Feature: Take a repository from application code to a verified first review
     Scenario: Generate a complete setup without an agent
       Given a valid Orders API is registered with a confirmed scoped package
       And I have a verified compatible workflow release and confirmed local inputs
-      When I request strict review, proposals and tagless publication through the workspace
+      When I run "contractual project init" and choose strict review, proposals and tagless publication
       Then I can inspect the generated caller files without an agent account or language model
       And the review lists each of the following
         * The PR check and its optional comment policy
