@@ -80,10 +80,11 @@ var commands = map[string]commandSpec{
 	"project":           {children: []string{"init", "status"}},
 	"project init":      {flags: setupFlags},
 	"project status":    {flags: []flagSpec{formatFlag}},
-	"contract":          {children: []string{"add", "breaking", "context", "diff", "list", "lint", "remove", "sync"}},
+	"contract":          {children: []string{"approved", "add", "breaking", "context", "diff", "list", "lint", "remove", "sync"}},
 	"contract add":      {flags: setupFlags},
 	"contract diff":     {flags: []flagSpec{formatFlag, {name: "since", argument: "revision"}}},
 	"contract breaking": {flags: []flagSpec{formatFlag, {name: "since", argument: "revision"}}},
+	"contract approved": {flags: []flagSpec{{name: "commit", argument: "sha"}}},
 	"contract context": {flags: []flagSpec{
 		{name: "commit", argument: "sha"}, {name: "digest", argument: "sha256"},
 		{name: "file", argument: "path"}, formatFlag, jsonFlag,

@@ -100,6 +100,21 @@ func dispatch(invocation arguments.Invocation, runtime commands.Runtime) int {
 		})
 	case "contract diff", "contract breaking":
 		return compareContract(invocation, runtime)
+	case "contract approved":
+		if len(invocation.Operands) != 1 || invocation.Operands[0] == "" || invocation.String("commit") == "" {
+			runtime.Output.Errorln("Usage: contractual contract approved <name> --commit <sha>")
+			return 1
+		}
+		data, err := action.ReadApprovedFile(runtime.Cwd, invocation.Operands[0], invocation.String("commit"))
+		if err != nil {
+			runtime.Output.Errorln("Error:", err)
+			return 1
+		}
+		if _, err := runtime.Output.Out.Write([]byte(data)); err != nil {
+			runtime.Output.Errorln("Error:", err)
+			return 1
+		}
+		return 0
 	case "contract context":
 		return contractContext(invocation, runtime)
 	case "contract list":
