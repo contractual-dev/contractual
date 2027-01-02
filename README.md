@@ -1,173 +1,232 @@
-<h1 align="center">Contractual</h1>
+<p align="center"><img width="72" src="logo.png" alt="" /></p>
 
-Contractual is a tool for managing API and data schemas as structured contracts. It ensures that schemas
-are defined, versioned, and enforced across teams, whether for REST APIs, event-driven systems, or structured data
-exchanges.
+# Contractual
 
-Common use cases include: \
-🔹 Keeping API Contracts in Sync Between Backend and Frontend \
-🔹 Generating Type-Safe Clients and Server Contracts \
-🔹 Preventing Breaking Changes and Detecting Schema Drift \
-🔹 Ensuring Consistency Between Backend and Data Teams \
-🔹 Generating Language-Specific Types from a Shared Contract
+**Catch breaking changes in OpenAPI and JSON Schema before merge. Version and release each contract independently.**
 
-By treating schemas as first-class entities, Contractual eliminates uncertainty at integration points, enabling backend,
-frontend, and data engineering teams to maintain predictable and enforceable APIs and structured data across the entire
-stack.
+Contractual is an open-source schema lifecycle manager. Its CLI and GitHub Action compare OpenAPI and JSON Schema with approved Git revisions, suggest version bumps and generate changelogs.
 
-> Initially built for the **Node.js and TypeScript ecosystem**, Contractual is planned to support additional
-> languages.
+[Getting started](#getting-started) · [GitHub Actions](#github-actions) · [Documentation](https://contractual.dev/) · [How we build Contractual](DEVELOPMENT.md) · [Roadmap](ROADMAP.md)
 
-## 🚀 In Practice
+## Your tests pass. What about the client that already shipped?
 
-### Install Contractual
+A coding agent updates the Orders handler, its tests and the OpenAPI document together. All tests pass. In the `201` response to `POST /orders`, one field becomes optional.
 
-To get started, install the Contractual CLI globally:
-
-```bash
-npm i -g @contractual/cli
+```diff
+- required: [id, items]
++ required: [id]
 ```
 
-### Initialize Your Project
+The schema still passes lint. It now allows `{"id":"o-123"}`. The deployed Checkout client throws when it reads `order.items.length`.
 
-Run the `init` command to scaffold a new project:
-
-```bash
-contractual init
+```console
+$ contractual contract diff orders-api
+Compatible false Suggested bump major
 ```
 
-This command creates the following project structure:
+[Try the Checkout client](https://contractual.dev/#verification) · [Run the Orders example locally](#getting-started)
 
-```
-frontend/          # Your frontend application
-server/            # Your server application
-contractual/       # Contractual files
-├── api.tsp        # TypeSpec API definition
-├── specs/         # OpenAPI auto-generated specs
-```
+## Getting started
 
-> Contractual works seamlessly with **monorepos**, **monoliths**, and distributed repositories.
+### Build the preview CLI
 
-### Define Your API
+The following walkthrough uses the in-place setup on `next`. The published CLI may predate those commands. Use a POSIX shell, Git with a commit identity and Go 1.26.12. Keep the same shell throughout. The build goes outside the source checkout.
 
-Write your API definition in the `api.tsp` file. For example:
-
-```tsp
-import "@typespec/http";
-import "@typespec/openapi";
-import "@typespec/openapi3";
-
-using TypeSpec.Http;
-
-@service({
-  title: "Petstore API",
-})
-namespace PetstoreAPI;
-
-model Pet {
-  id: string;
-  name: string;
-}
-
-@route("/pet")
-@post
-op addPet(@body body: Pet): Pet;
+```sh
+set -e
+demo=$(mktemp -d)
+cd "$demo"
+git clone --single-branch --branch next https://github.com/contractual-dev/contractual.git source
+cd source
+candidate=$(git rev-parse HEAD)
+echo "Testing Contractual at $candidate"
+go mod verify
+go build -trimpath -buildvcs=true -o "$demo/contractual" ./cmd/contractual
+go version -m "$demo/contractual" | grep -F "vcs.revision=$candidate"
+go version -m "$demo/contractual" | grep -F 'vcs.modified=false'
+export PATH="$demo:$PATH"
+contractual project init --help | grep -F -- '--path'
+contractual project init --help | grep -F -- '--dry-run'
+cd "$demo"
 ```
 
-> You can experiment and validate your API definitions [using the TypeSpec playground](https://typespec.io/playground/)
+Stop if either flag is missing. Check `command -v contractual` before continuing. For a repeatable build, check out the full printed commit in `source` before building. [Released binaries and verification](version/README.md) are available separately.
 
-### Manage API Changes
+### Create an Orders repository
 
-#### Save the Current State of Your API
+The bare remote below stays on your machine. Its absolute path works from the fresh clone used later. These commands create local Git history only.
 
-Run the `spec graduate` command to save the current state of your OpenAPI spec:
-
-```bash
-contractual spec graduate
+```sh
+git init --bare -b main "$demo/origin.git"
+git init -b main orders
+cd orders
+git remote add origin "$demo/origin.git"
+cat > orders.openapi.yaml <<'YAML'
+openapi: 3.1.0
+info:
+  title: Orders
+  version: 1.0.0
+  license: {name: Apache License 2.0, identifier: Apache-2.0}
+servers:
+  - url: https://orders.example.org
+security: []
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      summary: Place an order
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, items]
+                properties:
+                  id: {type: string}
+                  items: {type: array, items: {type: string}}
+        '400':
+          description: Invalid order
+YAML
+git add orders.openapi.yaml
+git commit -m "docs: describe Orders"
 ```
 
-This will generate a new OpenAPI (3.1.0) YAML file with versioning, enabling to track API changes over time. The
-updated structure will look like this:
+### Register and approve 1.0.0
 
-```
-contractual/
-├── api.tsp                  # TypeSpec API definition
-├── specs/                   # OpenAPI auto-generated specs
-│   ├── openapi-v1.0.0.yaml
-client/                      # Generated API clients
-server/                      # Server contracts
-e2e/                         # Type-safe API-driven tests
-```
+Discovery previews the available sources. Registration keeps the document in place and records its path, starting version and initial changeset. Omit the flags on `contractual project init` for interactive setup instead.
 
-> You can track API evolution and changes easily with clear, versioned OpenAPI specs.
-
-Here’s a quick video showing how this works:
-
-<div align="center">
-  <img src="spec-graduate.gif" />
-</div>
-
-### Generate Contracts
-
-Run the `contract generate` command to generate type-safe clients, server contracts, and updated OpenAPI specs:
-
-```bash
-contractual contract generate
+```sh
+contractual project init --dry-run --format json
+contractual project init --path orders.openapi.yaml --name orders-api --initial-version 1.0.0 --yes
+contractual contract list
+git add contractual.yaml .contractual orders.openapi.yaml
+git commit -m "chore: register Orders"
+git push -u origin main
+contractual changeset plan
+contractual changeset apply --yes
+git add .contractual contractual.yaml orders.openapi.yaml
+git commit -m "chore: approve Orders 1.0.0"
+git push origin main
+approved=$(git rev-parse HEAD)
+contractual release list
 ```
 
-This command creates:
+In a team, review the proposal before it lands on the authorized branch. This local exercise puts it on `main` directly. The first approval establishes **1.0.0**. It does not increment the starting version.
 
-- **Type-safe client libraries** [using **ts-rest**](https://ts-rest.com), integrated with **Zod** for runtime
-  validation.
-- **Server contracts** for frameworks like **Express**, **Fastify**, and **NestJS**.
-- **Updated OpenAPI specs**.
+### Reproduce the approval in a clean clone
 
-Here’s a short video showing contract generation in action:
+Track the entrypoint and every local reference. If a generated schema is ignored, copy the public contract into a tracked directory and update its references, or add a narrow exception in `.gitignore` and stage the required files. Check `git check-ignore -v -- path/to/file` to find the rule. Never commit secrets. Verify the checkout without running a generator.
 
-<div align="center">
-  <img src="contract-generate.gif" />
-</div>
+```sh
+cd "$demo"
+git clone "$demo/origin.git" checkout
+cd checkout
+contractual project status
+contractual contract context orders-api --commit "$approved" --file orders.openapi.yaml --format json
+contractual changeset plan
 ```
 
-## 🔍 Why Contractual?
+Give a coding agent the full approval SHA, contract name and payload digest from the JSON report. It can repeat the context command with `--digest <sha256>` to reject a different payload. The commit pins the original schema even after the working file changes.
 
-Maintaining the consistency of schemas across various services presents significant challenges. As systems evolve,
-type-definitions and schemas drift, unnoticed breaking changes occur, and different teams find it challenging to
-synchronize. APIs, event schemas, and structured data formats often become disconnected from their original intent,
-leading to brittle integrations, manual fixes, and unexpected failures.
+### Make and verify a breaking change
 
-**Some of the biggest pain points teams face include:**
+Make `items` optional in the response. Leave the property definition in place. The OpenAPI document still lints. The compatibility gate must exit 1 because a client may depend on that field.
 
-- **Schema Drift & Misalignment:** APIs and data contracts become inconsistent across teams, leading to mismatches, broken integrations, and regressions.
+```sh
+sed 's/required: \[id, items\]/required: [id]/' orders.openapi.yaml > orders.edit
+mv orders.edit orders.openapi.yaml
+contractual contract lint orders-api
+contractual contract diff orders-api
+code=0
+contractual contract breaking orders-api || code=$?
+test "$code" -eq 1
+contractual changeset add --contract orders-api --bump major --message "Orders may omit items. Check for the field before reading its length."
+git add orders.openapi.yaml .contractual/changesets
+git commit -m "feat: allow Orders without items"
+git push origin main
+contractual changeset plan
+```
 
-- **Untracked Changes & Breaking Updates:** Without tracking modifications, updates can unexpectedly break consumers, causing downtime and costly debugging.
+Expect `orders-api 1.0.0 -> 2.0.0`. The plan covers recorded changesets. If two contracts change and only one has a changeset, the plan can succeed with one entry. Run `contractual contract list` and `contractual contract diff <name>` for each contract to inspect the changes locally. Use the strict PR check to verify that every changed contract has the required intent. A recorded major bump still leaves the compatibility gate red until approval.
 
-- **Scattered Schemas & Code Maintenance:** Outdated documentation and manually managed type definitions create unreliable integrations and make maintaining entity models error-prone.
+```sh
+contractual changeset apply --yes
+git add .contractual contractual.yaml orders.openapi.yaml
+git commit -m "chore: approve Orders 2.0.0"
+git push origin main
+contractual release list
+contractual project status
+contractual contract diff orders-api
+contractual contract breaking orders-api
+git status --short
+```
 
-## 🔑 The Contract-First Approach
-Most teams take a **code-first** approach to API development, where schemas are generated after implementation. This often results in **misalignment between services, outdated documentation, and accidental breaking changes.** Backend teams define APIs, frontend teams consume them, and data engineers rely on structured data formats—all of which can drift over time when schemas are an afterthought.
+The workspace now reports **2.0.0**, the comparison against the latest approval is clean, and the gate exits 0. OpenAPI `info.version` describes the source document and remains `1.0.0` in this example. Contractual keeps the approved contract version in `.contractual/contracts/orders-api/version.json`. Retrieve the original version again after the second approval.
 
-A **contract-first** approach flips this process: schemas are designed before any implementation begins, ensuring that API structures, event definitions, and data formats remain stable and predictable. This approach allows teams to:
+```sh
+contractual contract context orders-api --commit "$approved" --file orders.openapi.yaml --format json
+```
 
-- Define schemas upfront and enforce them as the single source of truth.
+## GitHub Actions
 
-- Track changes and prevent breaking updates before they impact consumers.
+The [check and release workflows](https://contractual.dev/github-action/setup/) separate the schema change from the release decision. These screenshots show an earlier version of the Action in the public Petstore repository.
 
-- Generate type-safe clients and server contracts in multiple languages, reducing friction between teams.
+### 1. Review the schema change
 
-## 📘 Roadmap
+[Petstore PR #2](https://github.com/contractual-dev/example-openapi/pull/2#issuecomment-4146911118) removed `GET /pets/{petId}`. The document passed lint. The Action flagged the removed path and suggested a major release.
 
-Want to contribute? Check out the alpha version [Roadmap](https://github.com/contractual-dev/contractual/issues/8) and
-join the journey! 🚀
+<p align="center">
+  <a href="https://github.com/contractual-dev/example-openapi/pull/2#issuecomment-4146911118"><img src="docs/images/petstore-check.jpg" width="680" alt="Petstore passes lint. The PR report flags the removed /pets/{petId} path as breaking and recommends a major version bump." /></a>
+</p>
 
-## ❤️ Join the Community
+A changeset records the release decision and migration notes. A changeset alone won't turn a failed compatibility check green.
 
-Contractual is open-source, and we’re looking for contributors to help shape its future, if you’re interested in
-collaborating, please reach out.
+### 2. Review the release
 
-📩 **Feedback or Questions?** Reach out
-via [GitHub Discussions](https://github.com/contractual-dev/contractual/discussions).
+After the change merged, Contractual opened [Version Contracts PR #3](https://github.com/contractual-dev/example-openapi/pull/3). It proposed `1.1.0 → 2.0.0` and updated the snapshot and changelog.
 
-## 🔒 License
+<p align="center">
+  <a href="https://github.com/contractual-dev/example-openapi/pull/3"><img src="docs/images/petstore-version.jpg" width="680" alt="Version Contracts proposes a major bump from Petstore 1.1.0 to 2.0.0 for the removed path." /></a>
+</p>
 
-Licensed under [MIT](LICENSE).
+In the upcoming beta the approved commit identifies the group. Publication is a separate step. The optional finalizer uses an existing verified group tag to create a GitHub Release.
+
+## Verification in the agentic era
+
+**A versioned contract records what clients could rely on before an agent started editing.** Give the agent that schema and ask for a response the proposed version allows and the previous version rejects.
+
+```sh
+# Give the reviewer a machine-readable diff
+contractual contract diff orders-api --format json
+
+# Check compatibility independently in CI
+contractual contract breaking orders-api
+```
+
+Run these checks on the proposed edit before approval. To verify the effect on Checkout, run its parser against `{"id":"o-123"}`. After approval, compare with the first version using `contractual contract diff orders-api --since "$approved"`.
+
+[Review a change made by a coding agent](https://contractual.dev/concepts/coding-agents/)
+
+## Roadmap
+
+We want teams to manage contracts as dependencies. If Checkout uses Orders `1.4.2`, a developer, an agent and CI should all be able to retrieve that exact schema and check a proposed upgrade.
+
+- **Available today** — compare local snapshots and attach schemas to GitHub Releases.
+- **Native delivery** — prebuilt cross-platform binaries, with Homebrew and a shell installer available after release promotion.
+- **Next beta** — in-place setup, Git approvals, GitHub Packages, contract retrieval for agents and reports on declared consumers.
+- **Planned** — an installable GitHub App.
+- **Exploring** — manifests and lockfiles, automated upgrade PRs, additional registry adapters, MCP and agent skills.
+
+[Read the full roadmap](ROADMAP.md)
+
+## Help and contributing
+
+For help, [open an issue](https://github.com/contractual-dev/contractual/issues). If a change looks misclassified, include two small anonymized schemas and the result you expected.
+
+[Meet the contributors](https://github.com/contractual-dev/contractual/graphs/contributors) · [Contributing guide](CONTRIBUTING.md)
+
+## License
+
+Contractual is released under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and third-party license notices.

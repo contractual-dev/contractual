@@ -1,0 +1,35 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Shape",
+    "version": "1.0.0",
+    "description": null
+  },
+  "paths": {
+    "/x": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    }
+  },
+  "servers": [],
+  "security": [],
+  "components": {
+    "schemas": {
+      "X": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null,
+        "examples": [],
+        "properties": {}
+      }
+    }
+  }
+}

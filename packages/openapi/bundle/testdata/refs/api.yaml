@@ -1,0 +1,35 @@
+openapi: 3.1.0
+info: {title: Refs, version: 1.0.0}
+paths:
+  /x:
+    $ref: ./path.yaml
+components:
+  schemas:
+    A:
+      $ref: ./schema.yaml#/A
+    B:
+      $ref: ./schema.yaml#/B
+      description: sibling
+    Self:
+      $ref: ./api.yaml#/components/schemas/A
+    Anchor:
+      $anchor: myAnchor
+      type: string
+    ViaAnchor:
+      $ref: '#myAnchor'
+    Escaped:
+      $ref: '#/components/schemas/a~1b~0c'
+    a/b~c:
+      type: integer
+    Missing:
+      $ref: '#/components/schemas/unknown'
+    Discriminated:
+      type: object
+      discriminator:
+        propertyName: kind
+        mapping:
+          one: ./schema.yaml#/B
+          two: A
+  examples:
+    External:
+      externalValue: ./example.txt

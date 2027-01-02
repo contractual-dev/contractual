@@ -1,0 +1,885 @@
+[
+  {
+    "name": "order-additional-props-denied.json",
+    "fixture": "order-additional-props-denied.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/metadata/additionalProperties",
+          "severity": "breaking",
+          "category": "additional-properties-denied",
+          "message": "Additional properties denied at /properties/metadata/additionalProperties",
+          "oldValue": true,
+          "newValue": false
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "order-constraint-tightened.json",
+    "fixture": "order-constraint-tightened.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/shipping_address/properties/zip/maxLength",
+          "severity": "breaking",
+          "category": "constraint-tightened",
+          "message": "Constraint \"maxLength\" tightened from 10 to 5 at /properties/shipping_address/properties/zip/maxLength",
+          "oldValue": 10,
+          "newValue": 5
+        },
+        {
+          "path": "/properties/notes/maxLength",
+          "severity": "breaking",
+          "category": "constraint-tightened",
+          "message": "Constraint \"maxLength\" tightened from 500 to 200 at /properties/notes/maxLength",
+          "oldValue": 500,
+          "newValue": 200
+        }
+      ],
+      "summary": {
+        "breaking": 2,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "order-description-changed.json",
+    "fixture": "order-description-changed.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/description",
+          "severity": "patch",
+          "category": "description-changed",
+          "message": "Description changed at /description",
+          "oldValue": "An order in the system",
+          "newValue": "An order in the e-commerce system"
+        },
+        {
+          "path": "/properties/id/description",
+          "severity": "patch",
+          "category": "description-changed",
+          "message": "Description changed at /properties/id/description",
+          "oldValue": "Unique order identifier",
+          "newValue": "Unique order identifier (UUID format)"
+        },
+        {
+          "path": "/properties/status/description",
+          "severity": "patch",
+          "category": "description-changed",
+          "message": "Description changed at /properties/status/description",
+          "oldValue": "Current order status",
+          "newValue": "Current order status in the fulfillment pipeline"
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 0,
+        "patch": 3,
+        "unknown": 0
+      },
+      "suggestedBump": "patch"
+    }
+  },
+  {
+    "name": "order-enum-value-added.json",
+    "fixture": "order-enum-value-added.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/status/enum",
+          "severity": "non-breaking",
+          "category": "enum-value-added",
+          "message": "Enum value \"cancelled\" added at /properties/status/enum",
+          "newValue": "cancelled"
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 1,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "minor"
+    }
+  },
+  {
+    "name": "order-enum-value-removed.json",
+    "fixture": "order-enum-value-removed.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/status/enum",
+          "severity": "breaking",
+          "category": "enum-value-removed",
+          "message": "Enum value \"delivered\" removed at /properties/status/enum",
+          "oldValue": "delivered"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "order-field-removed.json",
+    "fixture": "order-field-removed.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/customer_email",
+          "severity": "breaking",
+          "category": "property-removed",
+          "message": "Property removed at /properties/customer_email",
+          "oldValue": {
+            "type": "string",
+            "format": "email",
+            "description": "Customer email address"
+          }
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "order-identical.json",
+    "fixture": "order-identical.json",
+    "want": {
+      "contract": "",
+      "changes": [],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "none"
+    }
+  },
+  {
+    "name": "order-optional-field-added.json",
+    "fixture": "order-optional-field-added.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/tracking_number",
+          "severity": "non-breaking",
+          "category": "property-added",
+          "message": "Property added at /properties/tracking_number",
+          "newValue": {
+            "type": "string",
+            "description": "Shipment tracking number"
+          }
+        }
+      ],
+      "summary": {
+        "breaking": 0,
+        "nonBreaking": 1,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "minor"
+    }
+  },
+  {
+    "name": "order-required-added.json",
+    "fixture": "order-required-added.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/required",
+          "severity": "breaking",
+          "category": "required-added",
+          "message": "Field \"customer_email\" made required at /required",
+          "newValue": "customer_email"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "order-type-changed.json",
+    "fixture": "order-type-changed.json",
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/amount/description",
+          "severity": "patch",
+          "category": "description-changed",
+          "message": "Description changed at /properties/amount/description",
+          "oldValue": "Order total amount as string",
+          "newValue": "Order total amount as number"
+        },
+        {
+          "path": "/properties/amount/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"string\" to \"number\" at /properties/amount/type",
+          "oldValue": "string",
+          "newValue": "number"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 1,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "multiBreakingSchema",
+    "target": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "$id": "https://example.com/order.schema.json",
+      "title": "Order",
+      "description": "An order in the system",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number",
+          "description": "Unique order identifier"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "processing"
+          ],
+          "description": "Current order status"
+        },
+        "currency": {
+          "type": "string",
+          "format": "iso-4217",
+          "description": "Currency code (ISO 4217)"
+        },
+        "items": {
+          "type": "array",
+          "description": "Line items in the order",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sku": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "price": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "quantity",
+              "price"
+            ]
+          }
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Order creation timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "currency",
+        "items",
+        "created_at",
+        "customer_email"
+      ],
+      "additionalProperties": false
+    },
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/amount",
+          "severity": "breaking",
+          "category": "property-removed",
+          "message": "Property removed at /properties/amount",
+          "oldValue": {
+            "type": "string",
+            "description": "Order total amount as string"
+          }
+        },
+        {
+          "path": "/properties/shipping_address",
+          "severity": "breaking",
+          "category": "property-removed",
+          "message": "Property removed at /properties/shipping_address",
+          "oldValue": {
+            "type": "object",
+            "description": "Shipping address",
+            "properties": {
+              "street": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "zip": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "country": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "street",
+              "city",
+              "zip",
+              "country"
+            ]
+          }
+        },
+        {
+          "path": "/properties/customer_email",
+          "severity": "breaking",
+          "category": "property-removed",
+          "message": "Property removed at /properties/customer_email",
+          "oldValue": {
+            "type": "string",
+            "format": "email",
+            "description": "Customer email address"
+          }
+        },
+        {
+          "path": "/properties/notes",
+          "severity": "breaking",
+          "category": "property-removed",
+          "message": "Property removed at /properties/notes",
+          "oldValue": {
+            "type": "string",
+            "description": "Optional order notes",
+            "maxLength": 500
+          }
+        },
+        {
+          "path": "/properties/metadata",
+          "severity": "breaking",
+          "category": "property-removed",
+          "message": "Property removed at /properties/metadata",
+          "oldValue": {
+            "type": "object",
+            "description": "Additional metadata",
+            "additionalProperties": true
+          }
+        },
+        {
+          "path": "/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"string\" to \"number\" at /properties/id/type",
+          "oldValue": "string",
+          "newValue": "number"
+        },
+        {
+          "path": "/properties/status/enum",
+          "severity": "breaking",
+          "category": "enum-value-removed",
+          "message": "Enum value \"shipped\" removed at /properties/status/enum",
+          "oldValue": "shipped"
+        },
+        {
+          "path": "/properties/status/enum",
+          "severity": "breaking",
+          "category": "enum-value-removed",
+          "message": "Enum value \"delivered\" removed at /properties/status/enum",
+          "oldValue": "delivered"
+        },
+        {
+          "path": "/required",
+          "severity": "non-breaking",
+          "category": "required-removed",
+          "message": "Field \"amount\" made optional at /required",
+          "oldValue": "amount"
+        },
+        {
+          "path": "/required",
+          "severity": "breaking",
+          "category": "required-added",
+          "message": "Field \"customer_email\" made required at /required",
+          "newValue": "customer_email"
+        }
+      ],
+      "summary": {
+        "breaking": 9,
+        "nonBreaking": 1,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "mixedChangesSchema",
+    "target": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "$id": "https://example.com/order.schema.json",
+      "title": "Order",
+      "description": "An order in the e-commerce system",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number",
+          "description": "Unique order identifier"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "processing",
+            "shipped",
+            "delivered",
+            "cancelled"
+          ],
+          "description": "Current order status"
+        },
+        "amount": {
+          "type": "string",
+          "description": "Order total amount as string"
+        },
+        "currency": {
+          "type": "string",
+          "format": "iso-4217",
+          "description": "Currency code (ISO 4217)"
+        },
+        "items": {
+          "type": "array",
+          "description": "Line items in the order",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sku": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "price": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "quantity",
+              "price"
+            ]
+          }
+        },
+        "shipping_address": {
+          "type": "object",
+          "description": "Shipping address",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "zip": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "country": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "street",
+            "city",
+            "zip",
+            "country"
+          ]
+        },
+        "customer_email": {
+          "type": "string",
+          "format": "email",
+          "description": "Customer email address"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional order notes",
+          "maxLength": 500
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Order creation timestamp"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Additional metadata",
+          "additionalProperties": true
+        },
+        "tracking_number": {
+          "type": "string",
+          "description": "Shipment tracking number"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "amount",
+        "currency",
+        "items",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/description",
+          "severity": "patch",
+          "category": "description-changed",
+          "message": "Description changed at /description",
+          "oldValue": "An order in the system",
+          "newValue": "An order in the e-commerce system"
+        },
+        {
+          "path": "/properties/tracking_number",
+          "severity": "non-breaking",
+          "category": "property-added",
+          "message": "Property added at /properties/tracking_number",
+          "newValue": {
+            "type": "string",
+            "description": "Shipment tracking number"
+          }
+        },
+        {
+          "path": "/properties/id/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"string\" to \"number\" at /properties/id/type",
+          "oldValue": "string",
+          "newValue": "number"
+        },
+        {
+          "path": "/properties/status/enum",
+          "severity": "non-breaking",
+          "category": "enum-value-added",
+          "message": "Enum value \"cancelled\" added at /properties/status/enum",
+          "newValue": "cancelled"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 2,
+        "patch": 1,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "nestedChangeSchema",
+    "target": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "$id": "https://example.com/order.schema.json",
+      "title": "Order",
+      "description": "An order in the system",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique order identifier"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "processing",
+            "shipped",
+            "delivered"
+          ],
+          "description": "Current order status"
+        },
+        "amount": {
+          "type": "string",
+          "description": "Order total amount as string"
+        },
+        "currency": {
+          "type": "string",
+          "format": "iso-4217",
+          "description": "Currency code (ISO 4217)"
+        },
+        "items": {
+          "type": "array",
+          "description": "Line items in the order",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sku": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "price": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "quantity",
+              "price"
+            ]
+          }
+        },
+        "shipping_address": {
+          "type": "object",
+          "description": "Shipping address",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "zip": {
+              "type": "string",
+              "maxLength": 5
+            },
+            "country": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "street",
+            "city",
+            "zip",
+            "country"
+          ]
+        },
+        "customer_email": {
+          "type": "string",
+          "format": "email",
+          "description": "Customer email address"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional order notes",
+          "maxLength": 500
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Order creation timestamp"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Additional metadata",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "amount",
+        "currency",
+        "items",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/shipping_address/properties/zip/maxLength",
+          "severity": "breaking",
+          "category": "constraint-tightened",
+          "message": "Constraint \"maxLength\" tightened from 10 to 5 at /properties/shipping_address/properties/zip/maxLength",
+          "oldValue": 10,
+          "newValue": 5
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  },
+  {
+    "name": "arrayItemChangeSchema",
+    "target": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "$id": "https://example.com/order.schema.json",
+      "title": "Order",
+      "description": "An order in the system",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique order identifier"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "processing",
+            "shipped",
+            "delivered"
+          ],
+          "description": "Current order status"
+        },
+        "amount": {
+          "type": "string",
+          "description": "Order total amount as string"
+        },
+        "currency": {
+          "type": "string",
+          "format": "iso-4217",
+          "description": "Currency code (ISO 4217)"
+        },
+        "items": {
+          "type": "array",
+          "description": "Line items in the order",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sku": {
+                "type": "number"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "price": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "quantity",
+              "price"
+            ]
+          }
+        },
+        "shipping_address": {
+          "type": "object",
+          "description": "Shipping address",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "zip": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "country": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "street",
+            "city",
+            "zip",
+            "country"
+          ]
+        },
+        "customer_email": {
+          "type": "string",
+          "format": "email",
+          "description": "Customer email address"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional order notes",
+          "maxLength": 500
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Order creation timestamp"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Additional metadata",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "amount",
+        "currency",
+        "items",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "want": {
+      "contract": "",
+      "changes": [
+        {
+          "path": "/properties/items/items/properties/sku/type",
+          "severity": "breaking",
+          "category": "type-changed",
+          "message": "Type changed from \"string\" to \"number\" at /properties/items/items/properties/sku/type",
+          "oldValue": "string",
+          "newValue": "number"
+        }
+      ],
+      "summary": {
+        "breaking": 1,
+        "nonBreaking": 0,
+        "patch": 0,
+        "unknown": 0
+      },
+      "suggestedBump": "major"
+    }
+  }
+]

@@ -1,0 +1,145 @@
+name: Check native release identity
+on:
+  workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+      require_signed_tag:
+        default: true
+        type: boolean
+      tag_ref:
+        default: false
+        type: boolean
+      wait_for_ci:
+        default: false
+        type: boolean
+    outputs:
+      version:
+        value: ${{ jobs.identity.outputs.version }}
+      prerelease:
+        value: ${{ jobs.identity.outputs.prerelease }}
+      tag_object:
+        value: ${{ jobs.identity.outputs.tag_object }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.identity.outputs.version }}
+      prerelease: ${{ steps.identity.outputs.prerelease }}
+      tag_object: ${{ steps.identity.outputs.tag_object }}
+    env:
+      APPROVED_COMMIT: ${{ inputs.commit }}
+      TAG: ${{ inputs.tag }}
+      REQUIRE_SIGNED_TAG: ${{ inputs.require_signed_tag }}
+      TAG_REF: ${{ inputs.tag_ref }}
+      WAIT_FOR_CI: ${{ inputs.wait_for_ci }}
+    steps:
+      - name: Verify the requested workflow ref and identity format
+        shell: bash
+        run: |
+          semver='(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?'
+          tag_pattern="^v${semver}$"
+          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid approved commit'; exit 1; }
+          [[ "$TAG" =~ $tag_pattern ]] || { echo '::error::Invalid native release tag'; exit 1; }
+          if [[ "$TAG_REF" == true ]]; then
+            test "$GITHUB_REF" = "refs/tags/$TAG"
+            test "$GITHUB_SHA" = "$APPROVED_COMMIT"
+          else
+            test "$GITHUB_REF" = refs/heads/next
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: next
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify version intent, approved source and tag
+        id: identity
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PUBLIC_KEY: ${{ vars.NATIVE_RELEASE_GPG_PUBLIC_KEY }}
+          RELEASE_FINGERPRINT: ${{ vars.NATIVE_RELEASE_GPG_FINGERPRINT }}
+        run: |
+          git merge-base --is-ancestor "$APPROVED_COMMIT" origin/next
+          version=$(git show "$APPROVED_COMMIT:version/VERSION")
+          test "v$version" = "$TAG"
+          previous_version=$(git show "$APPROVED_COMMIT^:version/VERSION")
+          test "$previous_version" != "$version"
+          # The approved squash commit must be the isolated, reviewed version PR.
+          expected=$(printf '%s\n' version/RELEASE_NOTES.md version/VERSION)
+          test "$(git diff --name-only "$APPROVED_COMMIT^" "$APPROVED_COMMIT")" = "$expected"
+          notes=$(git show "$APPROVED_COMMIT:version/RELEASE_NOTES.md")
+          test -n "$notes"
+          test "$(sed -n '1p' <<< "$notes")" = "# Contractual $version"
+          prerelease=false
+          if [[ "$version" == *-beta.* ]]; then prerelease=true; fi
+          semver='(0|1)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?'
+          [[ "$RELEASE_FINGERPRINT" =~ ^[0-9A-F]{40}$ ]] || { echo '::error::Configure the release key fingerprint'; exit 1; }
+          test -n "$RELEASE_PUBLIC_KEY"
+          export GNUPGHOME="$RUNNER_TEMP/native-release-identity-gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          trap 'gpgconf --kill gpg-agent || true; rm -rf -- "$GNUPGHOME"' EXIT
+          printf '%s' "$RELEASE_PUBLIC_KEY" | gpg --batch --import
+          fingerprint=$(gpg --batch --with-colons --list-keys "$RELEASE_FINGERPRINT" | awk -F: '$1 == "fpr" { print $10; exit }')
+          test "$fingerprint" = "$RELEASE_FINGERPRINT"
+          tag_object=''
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git cat-file -t "refs/tags/$TAG")" = tag
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$APPROVED_COMMIT"
+            signature=$(git -c gpg.format=openpgp -c gpg.program=gpg verify-tag --raw "refs/tags/$TAG" 2>&1)
+            printf '%s\n' "$signature" | awk -v fpr="$RELEASE_FINGERPRINT" \
+              '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == fpr || $NF == fpr) { valid = 1 } END { exit !valid }'
+            tag_object=$(git rev-parse "refs/tags/$TAG")
+            gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" | \
+              jq -e --arg sha "$APPROVED_COMMIT" --arg tag "$TAG" \
+                '.tag == $tag and .object.type == "commit" and .object.sha == $sha and .verification.verified == true' > /dev/null
+          else
+            test "$REQUIRE_SIGNED_TAG" = false
+            # A new native source version must be above all existing root versions.
+            roots=$(git -c versionsort.suffix=-beta. tag --list 'v*' --sort=-version:refname | grep -E "^v$semver$")
+            latest=$(sed -n '1p' <<< "$roots")
+            version_key() {
+              if [[ "$1" == *-beta.* ]]; then printf '%s\n' "$1"; else printf '%s-stable\n' "$1"; fi
+            }
+            key=$(version_key "$version")
+            latest_key=$(version_key "${latest#v}")
+            test "$key" != "$latest_key"
+            test "$(printf '%s\n' "$latest_key" "$key" | sort -V | tail -n1)" = "$key"
+          fi
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "tag_object=$tag_object"
+          } >> "$GITHUB_OUTPUT"
+      - name: Require CI and dependency audit for the exact next commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          attempts=1
+          if [[ "$WAIT_FOR_CI" == true ]]; then attempts=90; fi
+          for workflow in ci.yml security-audit.yml; do
+            run_id=''
+            for ((attempt=1; attempt<=attempts; attempt++)); do
+              run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
+                -f branch=next -f event=push -f head_sha="$APPROVED_COMMIT" -f per_page=20 | \
+                jq -c --arg sha "$APPROVED_COMMIT" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "next" and .event == "push")][0]')
+              if [[ "$run" != null && "$(jq -r .status <<< "$run")" == completed ]]; then
+                test "$(jq -r .conclusion <<< "$run")" = success
+                run_id=$(jq -er .id <<< "$run")
+                break
+              fi
+              if ((attempt < attempts)); then sleep 10; fi
+            done
+            test -n "$run_id" || { echo "::error::Successful $workflow run for $APPROVED_COMMIT was not available"; exit 1; }
+            if [[ "$workflow" == ci.yml ]]; then job_name=CI; else job_name='Dependency audit'; fi
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=latest&per_page=100" | \
+              jq -e --arg name "$job_name" '[.jobs[] | select(.name == $name)] | length == 1 and .[0].conclusion == "success"' > /dev/null
+          done

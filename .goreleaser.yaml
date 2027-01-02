@@ -1,0 +1,49 @@
+version: 2
+project_name: contractual
+builds:
+  - id: contractual
+    main: ./cmd/contractual
+    binary: contractual
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -mod=readonly
+      - -buildvcs=true
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+archives:
+  - id: contractual
+    ids: [contractual]
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - src: LICENSE
+        strip_parent: true
+      - src: NOTICE
+        strip_parent: true
+      - src: version/README.md
+        strip_parent: true
+      - src: version/dist/THIRD_PARTY_LICENSES.txt
+        strip_parent: true
+sboms:
+  - id: archive-spdx
+    artifacts: archive
+    documents: ['${artifact}.sbom.json']
+    args: ['$artifact', '--output', 'spdx-json=$document']
+    env:
+      - SYFT_CHECK_FOR_APP_UPDATE=false
+checksum:
+  name_template: checksums.txt
+snapshot:
+  version_template: '{{ .Env.NATIVE_VERSION }}-SNAPSHOT-{{ .ShortCommit }}'
+# Publication consumes the tested candidate artifacts in a separate workflow.
+release:
+  disable: true
+changelog:
+  disable: true

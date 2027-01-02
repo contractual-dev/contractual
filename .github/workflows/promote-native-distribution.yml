@@ -1,0 +1,281 @@
+name: Promote Native Distribution
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact immutable native release tag to promote
+        type: string
+        required: true
+      commit:
+        description: Full reviewed source commit for the tag
+        type: string
+        required: true
+      target:
+        description: Promote the Homebrew tap first, then the website after the tap PR merges
+        type: choice
+        options: [tap, website]
+        required: true
+        default: tap
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+concurrency:
+  group: native-distribution
+  cancel-in-progress: false
+jobs:
+  trust:
+    name: Require the protected source branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate the dispatch source and distribution target
+        shell: bash
+        env:
+          PROTECTED_REF: ${{ github.ref_protected }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          test "$GITHUB_REPOSITORY" = contractual-dev/contractual
+          test "$GITHUB_REF" = refs/heads/next
+          test "$PROTECTED_REF" = true
+          case "$TARGET" in tap|website) ;; *) exit 1 ;; esac
+  verify:
+    needs: trust
+    uses: ./.github/workflows/verify-native-release.yml
+    with:
+      tag: ${{ inputs.tag }}
+      commit: ${{ inputs.commit }}
+  promote:
+    needs: verify
+    environment: native-distribution
+    runs-on: ubuntu-latest
+    env:
+      TARGET: ${{ inputs.target }}
+      TAG: ${{ inputs.tag }}
+      APPROVED_COMMIT: ${{ inputs.commit }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      TARGET_REPOSITORY: ${{ inputs.target == 'tap' && 'contractual-dev/homebrew-tap' || 'contractual-dev/contractual.dev' }}
+      GOTOOLCHAIN: go1.26.12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.verify.outputs.artifact }}
+          path: verified-release
+      - name: Build the reviewed distribution generator
+        shell: bash
+        run: |
+          test "$GITHUB_REF" = refs/heads/next
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$TAG" = "v$VERSION"
+          test "$(go env GOVERSION)" = go1.26.12
+          go mod verify
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual-distribution" ./cmd/contractual-distribution
+          (cd verified-release && sha256sum --strict -c checksums.txt)
+      - name: Authenticate to the canonical tap for a website promotion
+        if: inputs.target == 'website'
+        id: tap-read
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.NATIVE_DISTRIBUTION_APP_ID }}
+          private-key: ${{ secrets.NATIVE_DISTRIBUTION_APP_PRIVATE_KEY }}
+          owner: contractual-dev
+          repositories: homebrew-tap
+          permission-contents: read
+      - name: Require the release and generated formulae on the tap default branch
+        if: inputs.target == 'website'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.tap-read.outputs.token }}
+        run: |
+          tap=contractual-dev/homebrew-tap
+          metadata=$(gh api "repos/$tap")
+          jq -e --arg repo "$tap" '.full_name == $repo and .archived == false and .private == false' <<< "$metadata" > /dev/null
+          base=$(jq -er '.default_branch' <<< "$metadata")
+          git check-ref-format "refs/heads/$base"
+          git -c credential.helper= -c credential.helper='!gh auth git-credential' clone \
+            --branch "$base" --single-branch --no-tags "https://github.com/$tap.git" "$RUNNER_TEMP/canonical-tap"
+          canonical="$RUNNER_TEMP/canonical-tap"
+          tap_commit=$(git -C "$canonical" rev-parse HEAD)
+          test -f "$canonical/distribution.tsv"
+          test ! -L "$canonical/distribution.tsv"
+          "$RUNNER_TEMP/contractual-distribution" check --manifest "$canonical/distribution.tsv" \
+            --version "$VERSION" --commit "$APPROVED_COMMIT" --checksums "$GITHUB_WORKSPACE/verified-release/checksums.txt"
+          rendered="$RUNNER_TEMP/canonical-render"
+          "$RUNNER_TEMP/contractual-distribution" render --manifest "$canonical/distribution.tsv" --output "$rendered"
+          cmp "$canonical/distribution.tsv" "$rendered/distribution.tsv"
+          test -d "$canonical/Formula"
+          test ! -L "$canonical/Formula"
+          for formula in contractual.rb contractual-beta.rb; do
+            if [[ -f "$rendered/Formula/$formula" ]]; then
+              test -f "$canonical/Formula/$formula"
+              test ! -L "$canonical/Formula/$formula"
+              cmp "$canonical/Formula/$formula" "$rendered/Formula/$formula"
+            else
+              test ! -e "$canonical/Formula/$formula"
+              test ! -L "$canonical/Formula/$formula"
+            fi
+          done
+          {
+            echo "CANONICAL_TAP_BASE=$base"
+            echo "CANONICAL_TAP_COMMIT=$tap_commit"
+          } >> "$GITHUB_ENV"
+      - name: Authenticate to the selected destination
+        id: destination
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.NATIVE_DISTRIBUTION_APP_ID }}
+          private-key: ${{ secrets.NATIVE_DISTRIBUTION_APP_PRIVATE_KEY }}
+          owner: contractual-dev
+          repositories: ${{ inputs.target == 'tap' && 'homebrew-tap' || 'contractual.dev' }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Prepare the update from the destination default branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.destination.outputs.token }}
+        run: |
+          metadata=$(gh api "repos/$TARGET_REPOSITORY")
+          jq -e --arg repo "$TARGET_REPOSITORY" '.full_name == $repo and .archived == false' <<< "$metadata" > /dev/null
+          if [[ "$TARGET" == tap ]]; then jq -e '.private == false' <<< "$metadata" > /dev/null; fi
+          base=$(jq -er '.default_branch' <<< "$metadata")
+          git check-ref-format "refs/heads/$base"
+          destination="$RUNNER_TEMP/distribution-destination"
+          git -c credential.helper= -c credential.helper='!gh auth git-credential' clone \
+            --branch "$base" --single-branch --no-tags "https://github.com/$TARGET_REPOSITORY.git" "$destination"
+          base_commit=$(git -C "$destination" rev-parse HEAD)
+          tool="$RUNNER_TEMP/contractual-distribution"
+          generated="$RUNNER_TEMP/distribution-generated"
+          if [[ "$TARGET" == tap ]]; then
+            test -f "$destination/distribution.tsv" || { echo '::error::Merge the tap setup before promoting a release.'; exit 1; }
+            test -f "$destination/.github/workflows/ci.yml"
+            test ! -L "$destination/distribution.tsv"
+            test ! -L "$destination/Formula"
+            "$tool" promote --manifest "$destination/distribution.tsv" \
+              --checksums "$GITHUB_WORKSPACE/verified-release/checksums.txt" \
+              --version "$VERSION" --commit "$APPROVED_COMMIT" --output "$generated"
+            test -f "$generated/Formula/contractual.rb"
+            mkdir -p "$destination/Formula"
+            cp "$generated/distribution.tsv" "$destination/distribution.tsv"
+            git -C "$destination" add distribution.tsv
+            for formula in contractual.rb contractual-beta.rb; do
+              test ! -L "$destination/Formula/$formula"
+              if [[ -f "$generated/Formula/$formula" ]]; then
+                if [[ -e "$destination/Formula/$formula" ]]; then test -f "$destination/Formula/$formula"; fi
+                cp "$generated/Formula/$formula" "$destination/Formula/$formula"
+                git -C "$destination" add "Formula/$formula"
+              else
+                test ! -e "$destination/Formula/$formula"
+              fi
+            done
+          else
+            for file in public/install.sh public/distribution.tsv src/lib/distribution.mjs; do
+              test -f "$destination/$file" && test ! -L "$destination/$file" || { echo '::error::Merge the native installation website PR before promoting a release.'; exit 1; }
+            done
+            test ! -L "$destination/public"
+            test ! -L "$destination/public/distribution.tsv"
+            "$tool" check-update --current "$destination/public/distribution.tsv" \
+              --next "$RUNNER_TEMP/canonical-render/distribution.tsv"
+            mkdir -p "$destination/public"
+            cp "$RUNNER_TEMP/canonical-render/distribution.tsv" "$destination/public/distribution.tsv"
+            git -C "$destination" add public/distribution.tsv
+          fi
+          {
+            echo "DESTINATION_BASE=$base"
+            echo "DESTINATION_BASE_COMMIT=$base_commit"
+          } >> "$GITHUB_ENV"
+      - name: Open or safely reuse the reviewed distribution PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.destination.outputs.token }}
+          TAP_READ_TOKEN: ${{ steps.tap-read.outputs.token }}
+          APP_SLUG: ${{ steps.destination.outputs.app-slug }}
+        run: |
+          destination="$RUNNER_TEMP/distribution-destination"
+          cd "$destination"
+          branch="chore/promote-contractual-$TAG"
+          git check-ref-format "refs/heads/$branch"
+          test "$branch" != "$DESTINATION_BASE"
+          verify_current_base() {
+            default_branch=$(gh api "repos/$TARGET_REPOSITORY" --jq .default_branch)
+            test "$default_branch" = "$DESTINATION_BASE" || { echo '::error::Destination default branch changed; run promotion again.'; exit 1; }
+            current_base=$(git -c credential.helper= -c credential.helper='!gh auth git-credential' ls-remote \
+              --refs origin "refs/heads/$DESTINATION_BASE" | cut -f1)
+            test "$current_base" = "$DESTINATION_BASE_COMMIT" || { echo '::error::Destination advanced; run promotion again from the new default branch.'; exit 1; }
+            if [[ "$TARGET" == website ]]; then
+              tap_base=$(GH_TOKEN="$TAP_READ_TOKEN" gh api repos/contractual-dev/homebrew-tap --jq .default_branch)
+              test "$tap_base" = "$CANONICAL_TAP_BASE" || { echo '::error::Tap default branch changed; run website promotion again.'; exit 1; }
+              tap_head=$(GH_TOKEN="$TAP_READ_TOKEN" git -c credential.helper= -c credential.helper='!gh auth git-credential' ls-remote \
+                --refs https://github.com/contractual-dev/homebrew-tap.git "refs/heads/$tap_base" | cut -f1)
+              test "$tap_head" = "$CANONICAL_TAP_COMMIT" || { echo '::error::Canonical tap advanced; run website promotion again.'; exit 1; }
+            fi
+          }
+          verify_current_base
+          tree=$(git write-tree)
+          if [[ "$tree" == "$(git rev-parse "$DESTINATION_BASE_COMMIT^{tree}")" ]]; then
+            echo "The verified distribution state is already present in $TARGET_REPOSITORY/$DESTINATION_BASE." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          prs=$(gh api --method GET --paginate --slurp "repos/$TARGET_REPOSITORY/pulls" \
+            -f state=all -f head="contractual-dev:$branch" -f base="$DESTINATION_BASE" -f per_page=100)
+          matching=$(jq -c --arg repo "$TARGET_REPOSITORY" --arg head "$branch" --arg base "$DESTINATION_BASE" \
+            '[.[][] | select(.head.repo.full_name == $repo and .head.ref == $head and .base.repo.full_name == $repo and .base.ref == $base)]' <<< "$prs")
+          open=$(jq -c '[.[] | select(.state == "open")]' <<< "$matching")
+          test "$(jq 'length' <<< "$open")" -le 1
+          if [[ "$(jq 'length' <<< "$open")" == 0 && "$(jq 'length' <<< "$matching")" != 0 ]]; then
+            echo '::error::A prior distribution PR is closed and the approved content is absent. Resolve it with a maintainer before retrying.'
+            exit 1
+          fi
+          remote_head=$(git -c credential.helper= -c credential.helper='!gh auth git-credential' ls-remote \
+            --refs origin "refs/heads/$branch" | cut -f1)
+          if [[ -n "$remote_head" ]]; then
+            git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --no-tags origin "refs/heads/$branch"
+            test "$(git rev-parse FETCH_HEAD)" = "$remote_head"
+            if [[ "$(git rev-list --parents -n1 "$remote_head")" != "$remote_head $DESTINATION_BASE_COMMIT" || \
+                  "$(git rev-parse "$remote_head^{tree}")" != "$tree" ]]; then
+              echo '::error::The existing promotion branch has a stale base or conflicting contents. Resolve the branch or PR with a maintainer. It will never be force-pushed.'
+              exit 1
+            fi
+          else
+            test "$(jq 'length' <<< "$open")" = 0
+            [[ "$APP_SLUG" =~ ^[A-Za-z0-9-]+$ ]]
+            bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+            [[ "$bot_id" =~ ^[1-9][0-9]*$ ]]
+            git config user.name "$APP_SLUG[bot]"
+            git config user.email "$bot_id+$APP_SLUG[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            git -c core.hooksPath=/dev/null commit -m "chore: promote Contractual $TAG"
+            remote_head=$(git rev-parse HEAD)
+            verify_current_base
+            git -c push.followTags=false -c credential.helper= -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          fi
+          verify_current_base
+          actual_head=$(git -c credential.helper= -c credential.helper='!gh auth git-credential' ls-remote \
+            --refs origin "refs/heads/$branch" | cut -f1)
+          test "$actual_head" = "$remote_head"
+          if [[ "$(jq 'length' <<< "$open")" == 1 ]]; then
+            test "$(jq -r '.[0].head.sha' <<< "$open")" = "$remote_head"
+            pr_url=$(jq -er '.[0].html_url' <<< "$open")
+          else
+            body="$RUNNER_TEMP/distribution-pr.md"
+            {
+              printf 'Promote [verified Contractual %s](https://github.com/%s/releases/tag/%s) from approved source `%s`.\n\n' \
+                "$TAG" "$GITHUB_REPOSITORY" "$TAG" "$APPROVED_COMMIT"
+              printf 'Release verification and platform smoke evidence: [%s](%s/%s/actions/runs/%s).\n' \
+                "$GITHUB_RUN_ID" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              if [[ "$TARGET" == website ]]; then
+                printf '\nCanonical tap commit: `%s`.\n' "$CANONICAL_TAP_COMMIT"
+              fi
+              printf '\nReview and merge this PR normally. The release and source tag are already immutable.\n'
+            } > "$body"
+            if ! pr_url=$(gh pr create --repo "$TARGET_REPOSITORY" --base "$DESTINATION_BASE" --head "$branch" \
+                --title "chore: promote Contractual $TAG" --body-file "$body"); then
+              echo "::error::The verified promotion branch exists. Open its PR manually or retry promotion."
+              echo "Open [the reviewed branch](https://github.com/$TARGET_REPOSITORY/compare/$DESTINATION_BASE...$branch?expand=1)." >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          fi
+          echo "Distribution promotion PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,10 @@
+A:
+  type: object
+  properties:
+    b:
+      $ref: '#/B'
+B:
+  type: object
+  properties:
+    a:
+      $ref: '#/A'
