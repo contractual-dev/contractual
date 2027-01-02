@@ -157,6 +157,53 @@ func TestFormulaDefaultStableAndBeta(t *testing.T) {
 	}
 }
 
+func TestFormulaSmokeTestsFollowInstalledVersion(t *testing.T) {
+	m := make(manifest)
+	dir := t.TempDir()
+	promote := func(version string) {
+		t.Helper()
+		if err := m.add(fixtureRelease(version)); err != nil {
+			t.Fatal(err)
+		}
+		if err := render(m, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "Formula", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	const primary, beta = "contractual.rb", "contractual-beta.rb"
+	const projectInit = `"project", "init"`
+	promote("0.2.0-beta.0")
+	for _, name := range []string{primary, beta} {
+		got := read(name)
+		if !strings.Contains(got, `"init", "--yes"`) || !strings.Contains(got, `contractual breaking`) ||
+			strings.Contains(got, projectInit) || strings.Contains(got, `contractual contract `) {
+			t.Errorf("%s must exercise the snapshot CLI before the first stable release", name)
+		}
+	}
+	originalBeta := read(beta)
+	promote("0.3.0")
+	if read(beta) != originalBeta {
+		t.Error("promoting stable rewrote the retained beta formula")
+	}
+	checkWorkspace := func(name string) {
+		t.Helper()
+		got := read(name)
+		if !strings.Contains(got, projectInit) || !strings.Contains(got, "contractual contract breaking orders --since main") {
+			t.Errorf("%s must exercise project registration and Git-based compatibility checks", name)
+		}
+	}
+	checkWorkspace(primary)
+	promote("0.4.0-beta.0")
+	checkWorkspace(beta)
+}
+
 func TestCommandsIdempotence(t *testing.T) {
 	row := fixtureRelease("0.2.0-beta.0")
 	checksums := fixtureChecksums(t, row)
